@@ -25,6 +25,11 @@ The workspace embeds your default terminal emulator in the **Terminal** and
 **Eternal** panes. Choose the terminal in Preferred Applications. The emulator
 uses its own appearance and keybindings.
 
+``Ctrl+Shift+E`` shows or hides Files. ``Ctrl+Shift+B`` shows or hides the
+maximized terminal. ``Ctrl+Shift+F`` hides both panes and restores their
+previous layout on the next press. These shortcuts also work in native app
+tabs and on the X11 Desktop tab.
+
 In the X11 workspace, Cinnamon’s **Show Desktop** action toggles Nemo’s desktop
 icons and Cinnamon wallpaper inside the YHWH focus pane. Open files and apps
 from the desktop as usual. Closing the selected workspace, native app, or

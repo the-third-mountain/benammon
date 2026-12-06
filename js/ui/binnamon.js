@@ -40,7 +40,7 @@ var BinnamonShell = class BinnamonShell {
         this._requestSerial = 0;
         this._tabKeys = [];
         this._tabKeySerial = Date.now();
-        this._tabKeysEnabled = false;
+        this._tabKeysRegistered = false;
         this._layout = null;
         this._syncId = 0;
         this._retryId = 0;
@@ -235,7 +235,6 @@ var BinnamonShell = class BinnamonShell {
             this._legacyBridge = false;
             this._request = null;
             this._tabKeys = [];
-            this._syncTabKeys();
             this._hiddenWindow = null;
             this._retryHome();
         } else if (this._terminalWindows.has(window)) {
@@ -269,7 +268,6 @@ var BinnamonShell = class BinnamonShell {
     }
 
     _focusChanged() {
-        this._syncTabKeys();
         // Muffin can move focus before the closing window is removed.
         if (this._closingActive)
             return;
@@ -329,25 +327,27 @@ var BinnamonShell = class BinnamonShell {
         }
     }
 
-    _syncTabKeys() {
-        const focused = global.display.focus_window;
-        const enabled = Boolean(this._home && Number.isSafeInteger(this._layout?.tabKeySerial) &&
-            focused !== this._home && focused?.get_transient_for() !== this._home);
-        if (enabled === this._tabKeysEnabled)
+    _registerTabKeys() {
+        if (this._tabKeysRegistered)
             return;
-        this._tabKeysEnabled = enabled;
+        this._tabKeysRegistered = true;
+        const bindings = [
+            ['<Control><Shift>b', 'ctrl/shift/b'],
+            ['<Control><Shift>e', 'ctrl/shift/e'],
+            ['<Control><Shift>f', 'ctrl/shift/f'],
+        ];
         for (const [modifier, prefix] of [['Control', 'ctrl'], ['Alt', 'alt']]) {
-            for (let number = 1; number <= 9; number++) {
-                const name = `binnamon-tab-${prefix}-${number}`;
-                if (enabled) {
-                    Main.keybindingManager.addHotKey(name, `<${modifier}>${number}`, () => {
-                        this._tabKeys.push({ serial: ++this._tabKeySerial, combo: `${prefix}/${number}` });
-                        this._publish();
-                    });
-                } else {
-                    Main.keybindingManager.removeHotKey(name);
+            for (let number = 1; number <= 9; number++)
+                bindings.push([`<${modifier}>${number}`, `${prefix}/${number}`]);
+        }
+        for (const [accelerator, combo] of bindings) {
+            const name = `binnamon-tab-${combo.replaceAll('/', '-')}`;
+            Main.keybindingManager.addHotKey(name, accelerator, () => {
+                if (this._home && this._layout) {
+                    this._tabKeys.push({ serial: ++this._tabKeySerial, combo });
+                    this._publish();
                 }
-            }
+            });
         }
     }
 
@@ -419,14 +419,16 @@ var BinnamonShell = class BinnamonShell {
         this._layout = valid ? layout : null;
         if (valid) {
             this._legacyBridge = layout.desktopShape !== true;
-            if (this._tabKeys.length && Number.isSafeInteger(layout.tabKeySerial)) {
-                this._tabKeys = this._tabKeys.filter(key => key.serial > layout.tabKeySerial);
-                this._publish();
+            if (Number.isSafeInteger(layout.tabKeySerial)) {
+                this._registerTabKeys();
+                if (this._tabKeys[0]?.serial <= layout.tabKeySerial) {
+                    this._tabKeys = this._tabKeys.filter(key => key.serial > layout.tabKeySerial);
+                    this._publish();
+                }
             }
             if (this._legacyBridge && this._showingDesktop)
                 this.showHome();
         }
-        this._syncTabKeys();
         this._queueLayout();
     }
 
