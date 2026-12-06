@@ -17,10 +17,14 @@ module.exports = function syncTabs(state) {
       color: var(--muted);
     }`;
     document.head.append(style);
-    const model = { tabList, actions: [], active: null, signature: '' };
+    const model = { tabList, actions: [], active: null, windows: [], signature: '' };
     globalThis[cacheKey] = model;
+    appTabs.addEventListener('yhwh:activate-first-native-tab', () => {
+      const first = model.windows[0];
+      if (first && model.active === null) model.actions.push({ action: 'activate', id: first.id });
+    });
     document.addEventListener('click', event => {
-      if (model.active !== null && !tabList.contains(event.target)) {
+      if (model.active !== null && !tabList.contains(event.target) && !event.target.closest('#tabs [data-close-tab]')) {
         model.actions.push({ action: 'home' });
       }
     }, true);
@@ -31,6 +35,7 @@ module.exports = function syncTabs(state) {
   if (signature !== model.signature) {
     model.signature = signature;
     model.active = state.active;
+    model.windows = state.windows;
     appTabs.parentElement.classList.toggle('binnamon-native-active', state.active !== null);
     const tabs = state.windows.map(({ id, title }) => {
       const tab = document.createElement('div');
@@ -49,6 +54,9 @@ module.exports = function syncTabs(state) {
         event.stopPropagation();
         model.actions.push({ action: 'close', id });
       });
+      tab.addEventListener('auxclick', event => {
+        if (event.button === 1) { event.preventDefault(); model.actions.push({ action: 'close', id }); }
+      });
       tab.addEventListener('click', () => model.actions.push({ action: 'activate', id }));
       tab.addEventListener('keydown', event => {
         if (event.target === tab && (event.key === 'Enter' || event.key === ' ')) {
@@ -61,6 +69,10 @@ module.exports = function syncTabs(state) {
     });
     model.tabList.replaceChildren(...tabs);
     model.tabList.style.display = tabs.length ? 'flex' : 'none';
+    if (state.request?.command === 'last-tab' && state.request.serial !== model.requestSerial) {
+      model.requestSerial = state.request.serial;
+      if (model.active === null) appTabs.dispatchEvent(new Event('yhwh:activate-last-workspace-tab'));
+    }
   }
 
   const dialogOpen = Boolean(document.getElementById('dialog')?.open);

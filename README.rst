@@ -23,8 +23,9 @@ return to the workspace.
 
 In the X11 workspace, Cinnamon’s **Show Desktop** action toggles Nemo’s desktop
 icons and Cinnamon wallpaper inside the YHWH focus pane. Open files and apps
-from the desktop as usual. Closing the focused app or Desktop tab brings up
-YHWH’s Welcome page for the current edition. ``Ctrl+T`` opens a Welcome tab.
+from the desktop as usual. Closing the selected workspace, native app, or
+Desktop tab selects its right neighbor, or its left neighbor at the end of
+the bar. ``Ctrl+T`` opens a Welcome tab.
 
 Open **Profile pictures** in Cinnamon System Settings or **Profiles** in the
 YHWH settings to change the user and root pictures independently. Both open

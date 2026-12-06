@@ -16,10 +16,10 @@ var BinnamonShell = class BinnamonShell {
         this._rootSession = Gio.Credentials.new().get_unix_user() === 0;
         this._home = null;
         this._active = null;
+        this._closingActive = null;
         this._desktop = Meta.is_wayland_compositor() ? null : new imports.ui.binnamonDesktop.DesktopPane();
         this._showingDesktop = false;
         this._desktopReturn = null;
-        this._desktopKeys = false;
         this._redirectingDesktop = false;
         this._legacyBridge = false;
         this._request = null;
@@ -161,6 +161,10 @@ var BinnamonShell = class BinnamonShell {
         }
         this._removeServerDecoration(window);
 
+        window.connect('unmanaging', () => {
+            if (this._active === window)
+                this._closingActive = window;
+        });
         window.connect('unmanaged', () => this._unmanage(window));
         window.connect('notify::title', () => this._publish());
         window.connect('notify::minimized', () => this._minimized(window));
@@ -207,9 +211,17 @@ var BinnamonShell = class BinnamonShell {
             this._request = null;
             this._retryHome();
         } else {
+            const index = [...this._windows.keys()].indexOf(window);
             this._windows.delete(window);
-            if (this._active === window)
-                this.showWelcome();
+            if (this._active === window || this._closingActive === window) {
+                this._closingActive = null;
+                const remaining = [...this._windows.keys()];
+                const next = remaining[Math.min(index, remaining.length - 1)];
+                if (next)
+                    this._activate(next);
+                else
+                    this._requestTab('last-tab');
+            }
         }
         this._publish();
         this._queueLayout();
@@ -225,8 +237,10 @@ var BinnamonShell = class BinnamonShell {
     }
 
     _focusChanged() {
+        // Muffin can move focus before the closing window is removed.
+        if (this._closingActive)
+            return;
         const focused = global.display.focus_window;
-        this._syncDesktopKeys();
         let root = focused;
         while (root?.get_transient_for())
             root = root.get_transient_for();
@@ -237,9 +251,12 @@ var BinnamonShell = class BinnamonShell {
     }
 
     _setActive(window, desktop = false) {
-        const changed = this._active !== window || this._showingDesktop !== desktop;
+        const desktopChanged = this._showingDesktop !== desktop;
+        const changed = this._active !== window || desktopChanged;
         this._active = window;
         this._showingDesktop = desktop;
+        if (desktopChanged)
+            this._syncDesktopKeys();
         if (!desktop)
             this._desktopReturn = null;
         for (const nativeWindow of this._windows.keys()) {
@@ -247,7 +264,6 @@ var BinnamonShell = class BinnamonShell {
                 nativeWindow.minimize();
         }
         if (changed) {
-            this._syncDesktopKeys();
             this._publish();
             this._queueLayout();
         }
@@ -271,14 +287,9 @@ var BinnamonShell = class BinnamonShell {
     }
 
     _syncDesktopKeys() {
-        const focused = this._showingDesktop && this._desktop.windows.has(global.display.focus_window);
-        if (focused === this._desktopKeys)
-            return;
-
-        this._desktopKeys = focused;
-        if (focused) {
-            Main.keybindingManager.addHotKey('binnamon-desktop-close', '<Control>w', () => this.showWelcome());
-            Main.keybindingManager.addHotKey('binnamon-desktop-new-tab', '<Control>t', () => this.showWelcome('new-tab'));
+        if (this._showingDesktop) {
+            Main.keybindingManager.addHotKey('binnamon-desktop-close', '<Control>w', () => this._closeDesktop());
+            Main.keybindingManager.addHotKey('binnamon-desktop-new-tab', '<Control>t', () => this._requestTab('new-tab'));
         } else {
             Main.keybindingManager.removeHotKey('binnamon-desktop-close');
             Main.keybindingManager.removeHotKey('binnamon-desktop-new-tab');
@@ -293,7 +304,17 @@ var BinnamonShell = class BinnamonShell {
             this._launchHome();
     }
 
-    showWelcome(command = 'welcome') {
+    _closeDesktop() {
+        if (!this._showingDesktop)
+            return;
+        const first = this._windows.keys().next().value;
+        if (first)
+            this._activate(first);
+        else
+            this._requestTab('last-tab');
+    }
+
+    _requestTab(command) {
         this._request = { serial: ++this._requestSerial, command };
         this.showHome();
         this._publish();
@@ -310,7 +331,7 @@ var BinnamonShell = class BinnamonShell {
 
         const focused = global.display.focus_window;
         if (this._showingDesktop && (focused === this._home || this._desktop.windows.has(focused))) {
-            this.showWelcome();
+            this._closeDesktop();
             return true;
         }
         return this._legacyBridge && focused === this._home;
@@ -357,7 +378,7 @@ var BinnamonShell = class BinnamonShell {
             return;
         }
         if (action.action === 'welcome') {
-            this.showWelcome();
+            this._closeDesktop();
             return;
         }
         const window = [...this._windows.keys()].find(candidate => this._windows.get(candidate).id === action.id);
