@@ -7,11 +7,15 @@ if [ ! -x "$checkout/bin/yhwh-default" ]; then
     exit 1
 fi
 
+if [ -n "${BINNAMON_BRIDGE_DIR:-}" ] && [ -f "$checkout/src/yhwh-default/app/binnamon.cjs" ]; then
+    export YHWH_BINNAMON_BRIDGE_DIR=$BINNAMON_BRIDGE_DIR
+fi
+
 if [ "$(id -u)" -eq 0 ]; then
     export GDK_BACKEND=x11
 else
     set -- --ozone-platform=x11 "$@"
-    if [ -n "${BINNAMON_BRIDGE_DIR:-}" ] && [ -n "${YHWH_ELECTRON:-}" ]; then
+    if [ -n "${BINNAMON_BRIDGE_DIR:-}" ] && [ -z "${YHWH_BINNAMON_BRIDGE_DIR:-}" ] && [ -n "${YHWH_ELECTRON:-}" ]; then
         bridge=$(dirname -- "$(realpath -- "$0")")
         export BINNAMON_ELECTRON_RUNTIME=$YHWH_ELECTRON
         export YHWH_ELECTRON=$bridge/yhwh-electron

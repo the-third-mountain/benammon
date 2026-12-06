@@ -480,7 +480,8 @@ CinnamonDBus.prototype = {
         }
 
         let logical_index = global.display.xinerama_index_to_logical_index(index);
-        let rect = global.workspace_manager.get_active_workspace().get_work_area_for_monitor(logical_index);
+        let rect = Main.binnamonShell?.getDesktopWorkRect(logical_index) ||
+            global.workspace_manager.get_active_workspace().get_work_area_for_monitor(logical_index);
 
         return [rect.x, rect.y, rect.width, rect.height];
     },

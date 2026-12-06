@@ -845,9 +845,8 @@ var WindowManager = class WindowManager {
         // available where. For now, this allows global keybindings in a non-
         // modal state. 
 
-        if (Main.binnamonShell?.filtersKeybinding(binding))
-            return true;
-        return global.stage_input_mode !== Cinnamon.StageInputMode.NORMAL;
+        return global.stage_input_mode !== Cinnamon.StageInputMode.NORMAL ||
+            (Main.binnamonShell?.handleKeybinding(binding) ?? false);
     }
 
     _hasAttachedDialogs(window, ignoreWindow) {

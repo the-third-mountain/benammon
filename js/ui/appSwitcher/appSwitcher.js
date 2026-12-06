@@ -451,6 +451,11 @@ AppSwitcher.prototype = {
     },
 
     _showDesktop: function () {
+        if (Main.binnamonShell) {
+            this.destroy();
+            Main.binnamonShell.toggleDesktop();
+            return;
+        }
         for (let i in this._windows) {
             if (!this._windows[i].minimized)
                 this._windows[i].minimize();

@@ -16,6 +16,14 @@ var BinnamonShell = class BinnamonShell {
         this._rootSession = Gio.Credentials.new().get_unix_user() === 0;
         this._home = null;
         this._active = null;
+        this._desktop = Meta.is_wayland_compositor() ? null : new imports.ui.binnamonDesktop.DesktopPane();
+        this._showingDesktop = false;
+        this._desktopReturn = null;
+        this._desktopKeys = false;
+        this._redirectingDesktop = false;
+        this._legacyBridge = false;
+        this._request = null;
+        this._requestSerial = 0;
         this._layout = null;
         this._syncId = 0;
         this._retryId = 0;
@@ -71,12 +79,16 @@ var BinnamonShell = class BinnamonShell {
         Main.layoutManager.connect('monitors-changed', () => this._queueLayout());
         global.workspace_manager.connect('active-workspace-changed', () => this._queueLayout());
         global.workspace_manager.connect('showing-desktop-changed', () => {
+            if (this._redirectingDesktop)
+                return;
+            this._redirectingDesktop = true;
             global.workspace_manager.unshow_desktop();
-            this.showHome();
+            this._redirectingDesktop = false;
+            this.toggleDesktop();
         });
         global.connect('shutdown', () => this._shutdown());
         Main.keybindingManager.addHotKey('binnamon-home', '<Super><Shift>Escape', () => this.showHome());
-        Meta.keybindings_set_custom_handler('show-desktop', () => this.showHome());
+        Meta.keybindings_set_custom_handler('show-desktop', () => this.toggleDesktop());
 
         for (const actor of global.get_window_actors())
             this.mapWindow(actor);
@@ -85,6 +97,7 @@ var BinnamonShell = class BinnamonShell {
 
     start() {
         this._launchHome();
+        this._desktop?.start();
     }
 
     _launchHome() {
@@ -124,6 +137,7 @@ var BinnamonShell = class BinnamonShell {
         const window = actor.meta_window;
         if (window.get_window_type() === Meta.WindowType.DESKTOP) {
             actor.opacity = 0;
+            this._desktop?.track(actor);
             return true;
         }
         if (window.is_override_redirect() || window.get_transient_for() ||
@@ -155,7 +169,7 @@ var BinnamonShell = class BinnamonShell {
             window.connect(signal, () => this._queueLayout());
 
         if (home) {
-            this._setActive(null);
+            this._setActive(null, this._showingDesktop);
             this._readLayout();
         } else if (!window.minimized) {
             // Muffin can deny startup focus to clients with no launch timestamp.
@@ -189,11 +203,13 @@ var BinnamonShell = class BinnamonShell {
         if (this._home === window) {
             this._home = null;
             this._layout = null;
+            this._legacyBridge = false;
+            this._request = null;
             this._retryHome();
         } else {
             this._windows.delete(window);
             if (this._active === window)
-                this.showHome();
+                this.showWelcome();
         }
         this._publish();
         this._queueLayout();
@@ -210,25 +226,62 @@ var BinnamonShell = class BinnamonShell {
 
     _focusChanged() {
         const focused = global.display.focus_window;
+        this._syncDesktopKeys();
         let root = focused;
         while (root?.get_transient_for())
             root = root.get_transient_for();
         if (this._windows.has(root))
             this._setActive(root);
-        else if (root && root === this._home && (!this._layout || focused !== root))
+        else if (root && root === this._home && (focused !== root || !this._layout && !this._showingDesktop))
             this._setActive(null);
     }
 
-    _setActive(window) {
-        const changed = this._active !== window;
+    _setActive(window, desktop = false) {
+        const changed = this._active !== window || this._showingDesktop !== desktop;
         this._active = window;
+        this._showingDesktop = desktop;
+        if (!desktop)
+            this._desktopReturn = null;
         for (const nativeWindow of this._windows.keys()) {
             if (nativeWindow !== window && nativeWindow.can_minimize() && !nativeWindow.minimized)
                 nativeWindow.minimize();
         }
         if (changed) {
+            this._syncDesktopKeys();
             this._publish();
             this._queueLayout();
+        }
+    }
+
+    toggleDesktop() {
+        if (this._showingDesktop && this._windows.has(this._desktopReturn)) {
+            this._activate(this._desktopReturn);
+        } else if (this._showingDesktop || !this._desktop || this._legacyBridge) {
+            this.showHome();
+        } else {
+            this._desktopReturn = this._active;
+            this._setActive(null, true);
+            this._desktop.start();
+            this._launchHome();
+        }
+    }
+
+    getDesktopWorkRect(monitor) {
+        return this._desktop?.getWorkRect(monitor);
+    }
+
+    _syncDesktopKeys() {
+        const focused = this._showingDesktop && this._desktop.windows.has(global.display.focus_window);
+        if (focused === this._desktopKeys)
+            return;
+
+        this._desktopKeys = focused;
+        if (focused) {
+            Main.keybindingManager.addHotKey('binnamon-desktop-close', '<Control>w', () => this.showWelcome());
+            Main.keybindingManager.addHotKey('binnamon-desktop-new-tab', '<Control>t', () => this.showWelcome('new-tab'));
+        } else {
+            Main.keybindingManager.removeHotKey('binnamon-desktop-close');
+            Main.keybindingManager.removeHotKey('binnamon-desktop-new-tab');
         }
     }
 
@@ -240,14 +293,27 @@ var BinnamonShell = class BinnamonShell {
             this._launchHome();
     }
 
+    showWelcome(command = 'welcome') {
+        this._request = { serial: ++this._requestSerial, command };
+        this.showHome();
+        this._publish();
+    }
+
     selectFromPanel(window) {
         if (window === this._home)
             this._setActive(null);
     }
 
-    filtersKeybinding(binding) {
-        return this._home !== null && this._home === global.display.focus_window &&
-            binding.get_name() === 'close';
+    handleKeybinding(binding) {
+        if (binding.get_name() !== 'close')
+            return false;
+
+        const focused = global.display.focus_window;
+        if (this._showingDesktop && (focused === this._home || this._desktop.windows.has(focused))) {
+            this.showWelcome();
+            return true;
+        }
+        return this._legacyBridge && focused === this._home;
     }
 
     _activate(window) {
@@ -273,6 +339,11 @@ var BinnamonShell = class BinnamonShell {
         const valid = layout && ['x', 'y', 'width', 'height'].every(key => Number.isFinite(layout[key])) &&
             layout.x >= 0 && layout.y >= 0 && layout.width > 0 && layout.height > 0;
         this._layout = valid ? layout : null;
+        if (valid) {
+            this._legacyBridge = layout.desktopShape !== true;
+            if (this._legacyBridge && this._showingDesktop)
+                this.showHome();
+        }
         this._queueLayout();
     }
 
@@ -283,6 +354,10 @@ var BinnamonShell = class BinnamonShell {
         GLib.unlink(GLib.build_filenamev([this._bridgeDir, 'actions.json']));
         if (action.action === 'home') {
             this.showHome();
+            return;
+        }
+        if (action.action === 'welcome') {
+            this.showWelcome();
             return;
         }
         const window = [...this._windows.keys()].find(candidate => this._windows.get(candidate).id === action.id);
@@ -296,6 +371,8 @@ var BinnamonShell = class BinnamonShell {
         if (this._bridgeDir) {
             const state = {
                 active: this._windows.get(this._active)?.id ?? null,
+                desktop: this._showingDesktop,
+                request: this._request,
                 windows: [...this._windows].map(([window, { id }]) => ({
                     id,
                     title: window.get_title() || window.get_wm_class() || 'Application',
@@ -312,7 +389,7 @@ var BinnamonShell = class BinnamonShell {
 
     _updateTabBar() {
         this._tabs.destroy_all_children();
-        this._addTab('YHWH', !this._active, () => this.showHome());
+        this._addTab('YHWH', !this._active && !this._showingDesktop, () => this.showHome());
         for (const window of this._windows.keys()) {
             this._addTab(window.get_title() || window.get_wm_class() || 'Application',
                 window === this._active, () => this._activate(window));
@@ -364,8 +441,6 @@ var BinnamonShell = class BinnamonShell {
         const base = { x: area.x, y: area.y + tabHeight, width: area.width, height: area.height - tabHeight };
         if (this._home)
             this._fitWindow(this._home, base);
-        if (!this._active)
-            return;
 
         let pane = base;
         if (integrated) {
@@ -380,8 +455,11 @@ var BinnamonShell = class BinnamonShell {
             if (right > left && bottom > top)
                 pane = { x: left, y: top, width: right - left, height: bottom - top };
         }
-        this._fitWindow(this._active, pane);
-        this._clipToPane(this._active, pane);
+        this._desktop?.update(integrated ? pane : null, this._showingDesktop);
+        if (this._active) {
+            this._fitWindow(this._active, pane);
+            this._clipToPane(this._active, pane);
+        }
     }
 
     _fitWindow(window, { x, y, width, height }) {
@@ -418,6 +496,7 @@ var BinnamonShell = class BinnamonShell {
 
     _shutdown() {
         this._shuttingDown = true;
+        this._desktop?.destroy();
         this._bridgeMonitor?.cancel();
         if (this._bridgeDir) {
             for (const name of ['actions.json', 'layout.json', 'windows.json'])
