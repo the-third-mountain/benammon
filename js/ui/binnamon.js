@@ -1,0 +1,425 @@
+const Gio = imports.gi.Gio;
+const GLib = imports.gi.GLib;
+const Meta = imports.gi.Meta;
+const St = imports.gi.St;
+const Main = imports.ui.main;
+
+const HOME_CLASSES = ['yhwh', 'yhwh-development'];
+const TAB_HEIGHT = 39;
+const TAB_STYLE = 'color: #e4e0ec; background-color: #25242b; padding: 3px 10px; border-radius: 5px;';
+const ACTIVE_TAB_STYLE = 'color: #fff; background-color: #464052; padding: 3px 10px; border-radius: 5px;';
+
+var BinnamonShell = class BinnamonShell {
+    constructor() {
+        this._windows = new Map();
+        this._home = null;
+        this._active = null;
+        this._layout = null;
+        this._syncId = 0;
+        this._retryId = 0;
+        this._child = null;
+        this._shuttingDown = false;
+
+        this._tabs = new St.BoxLayout({ style: 'spacing: 4px;' });
+        this._tabBar = new St.ScrollView({
+            hscrollbar_policy: St.PolicyType.AUTOMATIC,
+            vscrollbar_policy: St.PolicyType.NEVER,
+            overlay_scrollbars: true,
+            style: 'background-color: #1b1b20; padding: 3px 8px;',
+            reactive: true,
+            visible: false,
+        });
+        this._tabBar.add_actor(this._tabs);
+        Main.layoutManager.addChrome(this._tabBar);
+
+        this._status = new St.Button({
+            label: 'Starting YHWH…',
+            style: TAB_STYLE,
+            reactive: true,
+            can_focus: true,
+            track_hover: true,
+        });
+        this._status.connect('clicked', () => {
+            if (this._retryId) {
+                GLib.Source.remove(this._retryId);
+                this._retryId = 0;
+            }
+            this._launchHome();
+        });
+        Main.layoutManager.addChrome(this._status);
+
+        try {
+            this._bridgeDir = GLib.dir_make_tmp('binnamon-XXXXXX');
+            this._bridgeMonitor = Gio.File.new_for_path(this._bridgeDir)
+                .monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, null);
+            this._bridgeMonitor.connect('changed', (_monitor, file, otherFile) => {
+                for (const name of [file.get_basename(), otherFile?.get_basename()]) {
+                    if (name === 'layout.json')
+                        this._readLayout();
+                    else if (name === 'actions.json')
+                        this._readAction();
+                }
+            });
+        } catch (error) {
+            global.logWarning(`Binnamon bridge unavailable: ${error.message}`);
+        }
+
+        global.display.connect('notify::focus-window', () => this._focusChanged());
+        global.display.connect('workareas-changed', () => this._queueLayout());
+        Main.layoutManager.connect('monitors-changed', () => this._queueLayout());
+        global.workspace_manager.connect('active-workspace-changed', () => this._queueLayout());
+        global.workspace_manager.connect('showing-desktop-changed', () => {
+            global.workspace_manager.unshow_desktop();
+            this.showHome();
+        });
+        global.connect('shutdown', () => this._shutdown());
+        Main.keybindingManager.addHotKey('binnamon-home', '<Super><Shift>Escape', () => this.showHome());
+        Meta.keybindings_set_custom_handler('show-desktop', () => this.showHome());
+
+        for (const actor of global.get_window_actors())
+            this.mapWindow(actor);
+        this._queueLayout();
+    }
+
+    start() {
+        this._launchHome();
+    }
+
+    _launchHome() {
+        if (this._home || this._child || this._shuttingDown)
+            return;
+        try {
+            const launcher = new Gio.SubprocessLauncher({ flags: Gio.SubprocessFlags.NONE });
+            launcher.unsetenv('DESKTOP_AUTOSTART_ID');
+            if (this._bridgeDir)
+                launcher.setenv('BINNAMON_BRIDGE_DIR', this._bridgeDir, true);
+            this._status.label = 'Starting YHWH…';
+            this._child = launcher.spawnv(['binnamon-yhwh']);
+            this._child.wait_async(null, (child, result) => {
+                child.wait_finish(result);
+                this._child = null;
+                if (!this._home && !this._shuttingDown)
+                    this._retryHome();
+            });
+        } catch (error) {
+            global.logError(`Binnamon could not launch YHWH: ${error.message}`);
+            this._status.label = 'YHWH could not start. Retry';
+        }
+    }
+
+    _retryHome() {
+        if (this._retryId || this._shuttingDown)
+            return;
+        this._status.label = 'YHWH is restarting. Retry now';
+        this._retryId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 3, () => {
+            this._retryId = 0;
+            this._launchHome();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    mapWindow(actor) {
+        const window = actor.meta_window;
+        if (window.get_window_type() === Meta.WindowType.DESKTOP) {
+            actor.opacity = 0;
+            return true;
+        }
+        if (window.is_override_redirect() || window.get_transient_for() ||
+            ![Meta.WindowType.NORMAL, Meta.WindowType.DIALOG, Meta.WindowType.MODAL_DIALOG,
+              Meta.WindowType.UTILITY].includes(window.get_window_type()))
+            return false;
+
+        if (this._windows.has(window) || this._home === window)
+            return true;
+
+        const home = !this._home && window.get_window_type() === Meta.WindowType.NORMAL &&
+            HOME_CLASSES.includes(window.get_wm_class()?.toLowerCase());
+        const info = { id: String(window.get_stable_sequence()), actor };
+        if (home) {
+            this._home = window;
+            window.stick();
+        } else {
+            this._windows.set(window, info);
+            window.make_above();
+        }
+        this._removeServerDecoration(window);
+
+        window.connect('unmanaged', () => this._unmanage(window));
+        window.connect('notify::title', () => this._publish());
+        window.connect('notify::minimized', () => this._minimized(window));
+        for (const signal of ['size-changed', 'position-changed', 'notify::decorated',
+            'notify::fullscreen', 'notify::maximized-horizontally', 'notify::maximized-vertically'])
+            window.connect(signal, () => this._queueLayout());
+
+        if (home) {
+            this._setActive(null);
+            this._readLayout();
+        } else if (!window.minimized) {
+            // Muffin can deny startup focus to clients with no launch timestamp.
+            // Open the tab once the window's map operation has completed.
+            GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                if (this._windows.has(window) && !this._shuttingDown)
+                    this._activate(window);
+                return GLib.SOURCE_REMOVE;
+            });
+        }
+        this._publish();
+        this._queueLayout();
+        return true;
+    }
+
+    _removeServerDecoration(window) {
+        const xprop = GLib.find_program_in_path('xprop');
+        if (Meta.is_wayland_compositor() || !xprop || !window.get_xwindow())
+            return;
+        try {
+            Gio.Subprocess.new([
+                xprop, '-id', String(window.get_xwindow()),
+                '-f', '_MOTIF_WM_HINTS', '32c', '-set', '_MOTIF_WM_HINTS', '2, 0, 0, 0, 0',
+            ], Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
+        } catch (error) {
+            global.logWarning(`Binnamon could not adjust window decoration: ${error.message}`);
+        }
+    }
+
+    _unmanage(window) {
+        if (this._home === window) {
+            this._home = null;
+            this._layout = null;
+            this._retryHome();
+        } else {
+            this._windows.delete(window);
+            if (this._active === window)
+                this.showHome();
+        }
+        this._publish();
+        this._queueLayout();
+    }
+
+    _minimized(window) {
+        if (!window.minimized)
+            return;
+        if (window === this._home)
+            window.unminimize();
+        else if (window === this._active)
+            this.showHome();
+    }
+
+    _focusChanged() {
+        const focused = global.display.focus_window;
+        let root = focused;
+        while (root?.get_transient_for())
+            root = root.get_transient_for();
+        if (this._windows.has(root))
+            this._setActive(root);
+        else if (root && root === this._home && (!this._layout || focused !== root))
+            this._setActive(null);
+    }
+
+    _setActive(window) {
+        const changed = this._active !== window;
+        this._active = window;
+        for (const nativeWindow of this._windows.keys()) {
+            if (nativeWindow !== window && nativeWindow.can_minimize() && !nativeWindow.minimized)
+                nativeWindow.minimize();
+        }
+        if (changed) {
+            this._publish();
+            this._queueLayout();
+        }
+    }
+
+    showHome() {
+        this._setActive(null);
+        if (this._home)
+            Main.activateWindow(this._home);
+        else
+            this._launchHome();
+    }
+
+    selectFromPanel(window) {
+        if (window === this._home)
+            this._setActive(null);
+    }
+
+    filtersKeybinding(binding) {
+        return this._home !== null && this._home === global.display.focus_window &&
+            binding.get_name() === 'close';
+    }
+
+    _activate(window) {
+        this._setActive(window);
+        if (window.minimized)
+            window.unminimize();
+        Main.activateWindow(window);
+    }
+
+    _readBridgeFile(name) {
+        if (!this._bridgeDir)
+            return null;
+        try {
+            const [, contents] = GLib.file_get_contents(GLib.build_filenamev([this._bridgeDir, name]));
+            return JSON.parse(new TextDecoder().decode(contents));
+        } catch {
+            return null;
+        }
+    }
+
+    _readLayout() {
+        const layout = this._readBridgeFile('layout.json');
+        const valid = layout && ['x', 'y', 'width', 'height'].every(key => Number.isFinite(layout[key])) &&
+            layout.x >= 0 && layout.y >= 0 && layout.width > 0 && layout.height > 0;
+        this._layout = valid ? layout : null;
+        this._queueLayout();
+    }
+
+    _readAction() {
+        const action = this._readBridgeFile('actions.json');
+        if (!action)
+            return;
+        GLib.unlink(GLib.build_filenamev([this._bridgeDir, 'actions.json']));
+        if (action.action === 'home') {
+            this.showHome();
+            return;
+        }
+        const window = [...this._windows.keys()].find(candidate => this._windows.get(candidate).id === action.id);
+        if (window && action.action === 'activate')
+            this._activate(window);
+        else if (window && action.action === 'close' && window.can_close())
+            window.delete(global.get_current_time());
+    }
+
+    _publish() {
+        if (this._bridgeDir) {
+            const state = {
+                active: this._windows.get(this._active)?.id ?? null,
+                windows: [...this._windows].map(([window, { id }]) => ({
+                    id,
+                    title: window.get_title() || window.get_wm_class() || 'Application',
+                })),
+            };
+            try {
+                GLib.file_set_contents(GLib.build_filenamev([this._bridgeDir, 'windows.json']), JSON.stringify(state));
+            } catch (error) {
+                global.logWarning(`Binnamon could not publish its windows: ${error.message}`);
+            }
+        }
+        this._updateTabBar();
+    }
+
+    _updateTabBar() {
+        this._tabs.destroy_all_children();
+        this._addTab('YHWH', !this._active, () => this.showHome());
+        for (const window of this._windows.keys()) {
+            this._addTab(window.get_title() || window.get_wm_class() || 'Application',
+                window === this._active, () => this._activate(window));
+            if (window.can_close())
+                this._addTab('×', false, () => window.delete(global.get_current_time()), 'Close application');
+        }
+    }
+
+    _addTab(label, active, callback, accessibleName = label) {
+        const button = new St.Button({
+            label: label.length > 32 ? `${label.slice(0, 29)}…` : label,
+            accessible_name: accessibleName,
+            style: active ? ACTIVE_TAB_STYLE : TAB_STYLE,
+            reactive: true,
+            can_focus: true,
+            track_hover: true,
+        });
+        button.connect('clicked', callback);
+        this._tabs.add_child(button);
+    }
+
+    _queueLayout() {
+        if (this._syncId || this._shuttingDown)
+            return;
+        this._syncId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._syncId = 0;
+            this._syncGeometry();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _syncGeometry() {
+        const monitor = Main.layoutManager.primaryIndex;
+        if (monitor < 0)
+            return;
+        const workspace = global.workspace_manager.get_active_workspace();
+        const area = workspace.get_work_area_for_monitor(monitor);
+        const integrated = this._home && this._layout;
+        const showTabs = this._windows.size > 0 && !integrated;
+        const tabHeight = showTabs ? TAB_HEIGHT * St.ThemeContext.get_for_stage(global.stage).scale_factor : 0;
+        this._tabBar.set_position(area.x, area.y);
+        this._tabBar.set_size(area.width, tabHeight);
+        this._tabBar.visible = showTabs;
+        const [, , statusWidth, statusHeight] = this._status.get_preferred_size();
+        this._status.set_position(area.x + (area.width - statusWidth) / 2,
+            area.y + (area.height - statusHeight) / 2);
+        this._status.visible = !this._home && !this._active;
+
+        const base = { x: area.x, y: area.y + tabHeight, width: area.width, height: area.height - tabHeight };
+        if (this._home)
+            this._fitWindow(this._home, base);
+        if (!this._active)
+            return;
+
+        let pane = base;
+        if (integrated) {
+            const { x, y, width, height, viewportWidth, viewportHeight } = this._layout;
+            const frame = this._home.get_frame_rect();
+            const scaleX = viewportWidth > 0 ? frame.width / viewportWidth : 1;
+            const scaleY = viewportHeight > 0 ? frame.height / viewportHeight : 1;
+            const left = Math.max(base.x, frame.x + Math.round(x * scaleX));
+            const top = Math.max(base.y, frame.y + Math.round(y * scaleY));
+            const right = Math.min(base.x + base.width, frame.x + Math.round((x + width) * scaleX));
+            const bottom = Math.min(base.y + base.height, frame.y + Math.round((y + height) * scaleY));
+            if (right > left && bottom > top)
+                pane = { x: left, y: top, width: right - left, height: bottom - top };
+        }
+        this._fitWindow(this._active, pane);
+        this._clipToPane(this._active, pane);
+    }
+
+    _fitWindow(window, { x, y, width, height }) {
+        if (width < 1 || height < 1)
+            return;
+        if (window.is_fullscreen())
+            window.unmake_fullscreen();
+        if (window.get_maximized())
+            window.unmaximize(Meta.MaximizeFlags.BOTH);
+        const frame = window.get_frame_rect();
+        if (window.allows_resize()) {
+            if (frame.x !== x || frame.y !== y || frame.width !== width || frame.height !== height)
+                window.move_resize_frame(false, x, y, width, height);
+        } else {
+            const left = x + Math.max(0, Math.floor((width - frame.width) / 2));
+            const top = y + Math.max(0, Math.floor((height - frame.height) / 2));
+            if (frame.x !== left || frame.y !== top)
+                window.move_frame(false, left, top);
+        }
+    }
+
+    _clipToPane(window, pane) {
+        const actor = this._windows.get(window).actor;
+        const bounds = window.get_buffer_rect();
+        const left = Math.max(0, pane.x - bounds.x);
+        const top = Math.max(0, pane.y - bounds.y);
+        const right = Math.min(bounds.width, pane.x + pane.width - bounds.x);
+        const bottom = Math.min(bounds.height, pane.y + pane.height - bounds.y);
+        if (left === 0 && top === 0 && right === bounds.width && bottom === bounds.height)
+            actor.remove_clip();
+        else
+            actor.set_clip(left, top, Math.max(0, right - left), Math.max(0, bottom - top));
+    }
+
+    _shutdown() {
+        this._shuttingDown = true;
+        this._bridgeMonitor?.cancel();
+        if (this._bridgeDir) {
+            for (const name of ['actions.json', 'layout.json', 'windows.json'])
+                GLib.unlink(GLib.build_filenamev([this._bridgeDir, name]));
+            GLib.rmdir(this._bridgeDir);
+        }
+    }
+};

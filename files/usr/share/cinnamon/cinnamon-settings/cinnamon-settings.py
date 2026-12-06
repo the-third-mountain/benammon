@@ -103,6 +103,12 @@ STANDALONE_MODULES = [
     [_("Online Accounts"),            "gnome-online-accounts-gtk",            "gnome-online-accounts-gtk", "prefs",      _("google, microsoft, nextcloud, owncloud")]
 ]
 
+if os.environ.get("BINNAMON_SESSION") == "1":
+    STANDALONE_MODULES.append([
+        _("Profile pictures"), "binnamon-yhwh --settings=profiles", "cs-user", "prefs",
+        _("avatar, picture, profile, user, root, yhwh"),
+    ])
+
 ALTERNATE_MODULES = [
     # Label                  Executable                  Icon                        Category  Keywords for filter
     [_("Software Sources"),           "software-properties-gtk",              "software-properties-gtk",   "admin",      _("ppa, repository, package, source, download, video, driver, wifi, card, hardware, proprietary, nvidia, radeon, nouveau, fglrx")],

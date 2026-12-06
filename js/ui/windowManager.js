@@ -845,6 +845,8 @@ var WindowManager = class WindowManager {
         // available where. For now, this allows global keybindings in a non-
         // modal state. 
 
+        if (Main.binnamonShell?.filtersKeybinding(binding))
+            return true;
         return global.stage_input_mode !== Cinnamon.StageInputMode.NORMAL;
     }
 
@@ -930,7 +932,8 @@ var WindowManager = class WindowManager {
             this._checkDimming(actor.get_meta_window().get_transient_for());
         }
 
-        if (!this._shouldAnimate(actor) || this.desktop_effects_map_type == "none") {
+        if (Main.binnamonShell?.mapWindow(actor) ||
+            !this._shouldAnimate(actor) || this.desktop_effects_map_type == "none") {
             cinnamonwm.completed_map(actor);
             return;
         }

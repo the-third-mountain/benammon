@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+
+checkout=${BINNAMON_YHWH_CHECKOUT:-"$HOME/Desktop/stuff/root/src/the-third-mountain/YHWH"}
+if [ ! -x "$checkout/bin/yhwh-default" ]; then
+    printf 'Binnamon: Cannot find the YHWH launcher in %s. Set BINNAMON_YHWH_CHECKOUT to the YHWH checkout.\n' "$checkout" >&2
+    exit 1
+fi
+
+if [ -n "${BINNAMON_BRIDGE_DIR:-}" ] && [ -n "${YHWH_ELECTRON:-}" ]; then
+    bridge=$(dirname -- "$(realpath -- "$0")")
+    export BINNAMON_ELECTRON_RUNTIME=$YHWH_ELECTRON
+    export YHWH_ELECTRON=$bridge/yhwh-electron
+fi
+
+cd -- "$checkout"
+unset ELECTRON_RUN_AS_NODE YHWH_DESKTOP_FLAVOR YHWH_INTERFACE YHWH_TAB
+exec ./bin/yhwh-default --desktop-launch --ozone-platform=x11

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Binnamon
+Comment=YHWH desktop with Cinnamon window management
+Exec=@session@
+TryExec=@session@
+Type=Application

@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+
+export BINNAMON_YHWH_APP=$1
+shift
+exec "$BINNAMON_ELECTRON_RUNTIME" "$(dirname -- "$0")/electron" "$@"

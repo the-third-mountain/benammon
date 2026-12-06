@@ -1,0 +1,6 @@
+{
+  "name": "yhwh-desktop",
+  "productName": "YHWH",
+  "private": true,
+  "main": "main.cjs"
+}
