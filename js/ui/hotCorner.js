@@ -249,7 +249,10 @@ class HotCorner {
                     Main.overview.toggle();
                 break;
             case 'desktop':
-                global.workspace_manager.toggle_desktop(timestamp);
+                if (Main.binnamonShell)
+                    Main.binnamonShell.toggleDesktop();
+                else
+                    global.workspace_manager.toggle_desktop(timestamp);
                 break;
             default:
                 Util.spawnCommandLine(this.action);
