@@ -427,7 +427,7 @@ var BinnamonShell = class BinnamonShell {
     _adoptTerminal(window, actor) {
         const caption = window.get_title();
         const title = caption && this._terminal.windows.find(candidate => caption.includes(candidate));
-        if (!title)
+        if (!title || [...this._terminalWindows.values()].some(info => info.title === title))
             return false;
         this._windows.delete(window);
         this._terminalWindows.set(window, { title, actor, focus: 0 });
