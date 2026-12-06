@@ -30,6 +30,14 @@ Open **Profile pictures** in Cinnamon System Settings or **Profiles** in the
 YHWH settings to change the user and root pictures independently. Both open
 the same settings and use the same picture files for the signed-in account.
 
+Screen recording
+----------------
+
+Press ``Ctrl+Shift+Alt+R`` to start or stop a full-desktop recording with
+system audio. A red dot appears at the bottom left of the primary display
+while recording. Binnamon saves the WebM file to your Videos folder, or
+your home directory if the Videos folder is unavailable.
+
 Upstream Cinnamon
 =================
 

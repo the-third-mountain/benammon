@@ -44,6 +44,9 @@ const CinnamonIface =
                 <arg type="b" direction="in" name="flash"/> \
                 <arg type="s" direction="in" name="filename"/> \
             </method> \
+            <method name="ToggleScreenRecording"> \
+                <arg type="b" direction="out" name="recording"/> \
+            </method> \
             <method name="ShowOSD"> \
                 <arg type="a{sv}" direction="in" name="params"/> \
             </method> \
@@ -256,6 +259,18 @@ CinnamonDBus.prototype = {
         let screenshot = new Cinnamon.Screenshot();
         screenshot.screenshot(include_cursor, filename,
             Lang.bind(this, this._onScreenshotComplete, flash));
+    },
+
+    ToggleScreenRecording: function() {
+        if (!Main.screenRecorder)
+            throw new Error('Screen recording is unavailable.');
+
+        const stopping = Main.screenRecorder.recording;
+        const recording = Main.screenRecorder.toggle_recording();
+        if (!stopping && !recording)
+            throw new Error('Screen recording could not start.');
+
+        return recording;
     },
 
     ShowOSD: function(params) {

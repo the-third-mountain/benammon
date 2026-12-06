@@ -685,9 +685,8 @@
         will be written into the output file. However the pipeline can also
         take care of its own output - this might be used to send the output
         to an icecast server via shout2send or similar. When unset or set
-        to an empty value, the default pipeline will be used. This is currently
-        'videorate ! vp8enc quality=10 speed=2 threads=%T ! queue ! webmmux'
-        and records to WEBM using the VP8 codec. %T is used as a placeholder
+        to an empty value, the shell records to WebM with VP8 video and Opus
+        audio from the default sound output's monitor. %T is used as a placeholder
         for a guess at the optimal thread count on the system.
       </description>
     </key>
