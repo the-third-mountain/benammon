@@ -243,15 +243,18 @@ var BinnamonShell = class BinnamonShell {
             if (this._hiddenWindow === window)
                 this._hiddenWindow = null;
             const index = [...this._windows.keys()].indexOf(window);
+            const id = this._windows.get(window)?.id;
             this._windows.delete(window);
             if (this._active === window || this._closingActive === window) {
                 this._closingActive = null;
-                const remaining = [...this._windows.keys()];
-                const next = remaining[Math.min(index, remaining.length - 1)];
-                if (next)
-                    this._activate(next);
-                else
-                    this._requestTab('last-tab');
+                if (!this._activateTabNeighbor(id)) {
+                    const remaining = [...this._windows.keys()];
+                    const next = remaining[Math.min(index, remaining.length - 1)];
+                    if (next)
+                        this._activate(next);
+                    else
+                        this._requestTab('last-tab');
+                }
             }
         }
         this._publish();
@@ -360,7 +363,7 @@ var BinnamonShell = class BinnamonShell {
     }
 
     _closeDesktop() {
-        if (!this._showingDesktop)
+        if (!this._showingDesktop || this._activateTabNeighbor('desktop'))
             return;
         const first = this._windows.keys().next().value;
         if (first)
@@ -369,8 +372,29 @@ var BinnamonShell = class BinnamonShell {
             this._requestTab('last-tab');
     }
 
-    _requestTab(command) {
-        this._request = { serial: ++this._requestSerial, command };
+    _activateTabNeighbor(id) {
+        const order = this._layout?.tabOrder;
+        if (!Array.isArray(order))
+            return false;
+        const index = order.findIndex(tab => tab.id === id);
+        if (index === -1)
+            return false;
+        for (const tab of [...order.slice(index + 1), ...order.slice(0, index).reverse()]) {
+            if (!tab.native) {
+                this._requestTab('select-tab', tab.id);
+                return true;
+            }
+            const window = [...this._windows.keys()].find(candidate => this._windows.get(candidate).id === tab.id);
+            if (window) {
+                this._activate(window);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    _requestTab(command, id) {
+        this._request = { serial: ++this._requestSerial, command, id };
         this.showHome();
         this._publish();
     }
