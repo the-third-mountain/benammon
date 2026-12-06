@@ -10,9 +10,22 @@ const TAB_HEIGHT = 39;
 const TAB_STYLE = 'color: #e4e0ec; background-color: #25242b; padding: 3px 10px; border-radius: 5px;';
 const ACTIVE_TAB_STYLE = 'color: #fff; background-color: #464052; padding: 3px 10px; border-radius: 5px;';
 
+function paneBounds(layout, frame, area) {
+    const { x, y, width, height, viewportWidth, viewportHeight } = layout;
+    const scaleX = viewportWidth > 0 ? frame.width / viewportWidth : 1;
+    const scaleY = viewportHeight > 0 ? frame.height / viewportHeight : 1;
+    const left = Math.max(area.x, frame.x + Math.round(x * scaleX));
+    const top = Math.max(area.y, frame.y + Math.round(y * scaleY));
+    const right = Math.min(area.x + area.width, frame.x + Math.round((x + width) * scaleX));
+    const bottom = Math.min(area.y + area.height, frame.y + Math.round((y + height) * scaleY));
+    return right > left && bottom > top ? { x: left, y: top, width: right - left, height: bottom - top } : null;
+}
+
 var BinnamonShell = class BinnamonShell {
     constructor() {
         this._windows = new Map();
+        this._terminalWindows = new Map();
+        this._terminal = { windows: [], active: null };
         this._rootSession = Gio.Credentials.new().get_unix_user() === 0;
         this._home = null;
         this._active = null;
@@ -68,6 +81,8 @@ var BinnamonShell = class BinnamonShell {
                         this._readLayout();
                     else if (name === 'actions.json')
                         this._readAction();
+                    else if (name === 'terminal.json')
+                        this._readTerminal();
                 }
             });
         } catch (error) {
@@ -106,8 +121,10 @@ var BinnamonShell = class BinnamonShell {
         try {
             const launcher = new Gio.SubprocessLauncher({ flags: Gio.SubprocessFlags.NONE });
             launcher.unsetenv('DESKTOP_AUTOSTART_ID');
-            if (this._bridgeDir)
+            if (this._bridgeDir) {
                 launcher.setenv('BINNAMON_BRIDGE_DIR', this._bridgeDir, true);
+                launcher.setenv('YHWH_NATIVE_TERMINAL_DIR', this._bridgeDir, true);
+            }
             this._status.label = 'Starting YHWH…';
             this._child = launcher.spawnv(['binnamon-yhwh']);
             this._child.wait_async(null, (child, result) => {
@@ -145,7 +162,7 @@ var BinnamonShell = class BinnamonShell {
               Meta.WindowType.UTILITY].includes(window.get_window_type()))
             return false;
 
-        if (this._windows.has(window) || this._home === window)
+        if (this._windows.has(window) || this._terminalWindows.has(window) || this._home === window)
             return true;
 
         const wmClass = window.get_wm_class()?.toLowerCase();
@@ -155,7 +172,7 @@ var BinnamonShell = class BinnamonShell {
         if (home) {
             this._home = window;
             window.stick();
-        } else {
+        } else if (!this._adoptTerminal(window, actor)) {
             this._windows.set(window, info);
             window.make_above();
         }
@@ -166,7 +183,11 @@ var BinnamonShell = class BinnamonShell {
                 this._closingActive = window;
         });
         window.connect('unmanaged', () => this._unmanage(window));
-        window.connect('notify::title', () => this._publish());
+        window.connect('notify::title', () => {
+            if (this._windows.has(window))
+                this._adoptTerminal(window, actor);
+            this._publish();
+        });
         window.connect('notify::minimized', () => this._minimized(window));
         for (const signal of ['size-changed', 'position-changed', 'notify::decorated',
             'notify::fullscreen', 'notify::maximized-horizontally', 'notify::maximized-vertically'])
@@ -175,7 +196,7 @@ var BinnamonShell = class BinnamonShell {
         if (home) {
             this._setActive(null, this._showingDesktop);
             this._readLayout();
-        } else if (!window.minimized) {
+        } else if (this._windows.has(window) && !window.minimized) {
             // Muffin can deny startup focus to clients with no launch timestamp.
             // Open the tab once the window's map operation has completed.
             GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
@@ -210,6 +231,8 @@ var BinnamonShell = class BinnamonShell {
             this._legacyBridge = false;
             this._request = null;
             this._retryHome();
+        } else if (this._terminalWindows.has(window)) {
+            this._terminalWindows.delete(window);
         } else {
             const index = [...this._windows.keys()].indexOf(window);
             this._windows.delete(window);
@@ -368,6 +391,31 @@ var BinnamonShell = class BinnamonShell {
         this._queueLayout();
     }
 
+    _adoptTerminal(window, actor) {
+        const caption = window.get_title();
+        const title = caption && this._terminal.windows.find(candidate => caption.includes(candidate));
+        if (!title)
+            return false;
+        this._windows.delete(window);
+        this._terminalWindows.set(window, { title, actor, focus: 0 });
+        window.stick();
+        window.make_above();
+        if (this._active === window)
+            this._setActive(null);
+        this._queueLayout();
+        return true;
+    }
+
+    _readTerminal() {
+        this._terminal = this._readBridgeFile('terminal.json') ?? { windows: [], active: null };
+        let changed = false;
+        for (const [window, { actor }] of this._windows)
+            changed = this._adoptTerminal(window, actor) || changed;
+        if (changed)
+            this._publish();
+        this._queueLayout();
+    }
+
     _readAction() {
         const action = this._readBridgeFile('actions.json');
         if (!action)
@@ -394,6 +442,7 @@ var BinnamonShell = class BinnamonShell {
                 active: this._windows.get(this._active)?.id ?? null,
                 desktop: this._showingDesktop,
                 request: this._request,
+                terminals: [...this._terminalWindows.values()].map(info => info.title),
                 windows: [...this._windows].map(([window, { id }]) => ({
                     id,
                     title: window.get_title() || window.get_wm_class() || 'Application',
@@ -463,23 +512,35 @@ var BinnamonShell = class BinnamonShell {
         if (this._home)
             this._fitWindow(this._home, base);
 
-        let pane = base;
-        if (integrated) {
-            const { x, y, width, height, viewportWidth, viewportHeight } = this._layout;
-            const frame = this._home.get_frame_rect();
-            const scaleX = viewportWidth > 0 ? frame.width / viewportWidth : 1;
-            const scaleY = viewportHeight > 0 ? frame.height / viewportHeight : 1;
-            const left = Math.max(base.x, frame.x + Math.round(x * scaleX));
-            const top = Math.max(base.y, frame.y + Math.round(y * scaleY));
-            const right = Math.min(base.x + base.width, frame.x + Math.round((x + width) * scaleX));
-            const bottom = Math.min(base.y + base.height, frame.y + Math.round((y + height) * scaleY));
-            if (right > left && bottom > top)
-                pane = { x: left, y: top, width: right - left, height: bottom - top };
-        }
+        const frame = this._home?.get_frame_rect();
+        const pane = (integrated && paneBounds(this._layout, frame, base)) || base;
         this._desktop?.update(integrated ? pane : null, this._showingDesktop);
         if (this._active) {
             this._fitWindow(this._active, pane);
-            this._clipToPane(this._active, pane);
+            this._clipToPane(this._active, this._windows.get(this._active).actor, pane);
+        }
+        this._placeTerminals(frame, base);
+    }
+
+    _placeTerminals(frame, base) {
+        const active = this._terminal.active;
+        const pane = frame && active && !this._active && !this._showingDesktop && paneBounds(active, frame, base);
+        for (const [window, info] of this._terminalWindows) {
+            if (!this._terminal.windows.includes(info.title)) {
+                window.delete(global.get_current_time());
+            } else if (!pane || active.title !== info.title) {
+                if (!window.minimized)
+                    window.minimize();
+            } else {
+                this._fitWindow(window, pane);
+                this._clipToPane(window, info.actor, pane);
+                if (window.minimized)
+                    window.unminimize();
+                if (active.focus > info.focus) {
+                    info.focus = active.focus;
+                    Main.activateWindow(window);
+                }
+            }
         }
     }
 
@@ -502,8 +563,7 @@ var BinnamonShell = class BinnamonShell {
         }
     }
 
-    _clipToPane(window, pane) {
-        const actor = this._windows.get(window).actor;
+    _clipToPane(window, actor, pane) {
         const bounds = window.get_buffer_rect();
         const left = Math.max(0, pane.x - bounds.x);
         const top = Math.max(0, pane.y - bounds.y);
@@ -520,7 +580,7 @@ var BinnamonShell = class BinnamonShell {
         this._desktop?.destroy();
         this._bridgeMonitor?.cancel();
         if (this._bridgeDir) {
-            for (const name of ['actions.json', 'layout.json', 'windows.json'])
+            for (const name of ['actions.json', 'layout.json', 'terminal.json', 'windows.json'])
                 GLib.unlink(GLib.build_filenamev([this._bridgeDir, name]));
             GLib.rmdir(this._bridgeDir);
         }

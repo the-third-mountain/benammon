@@ -21,6 +21,10 @@ Binnamon looks for the built YHWH checkout at
 enabled, native application windows open as tabs. Use ``Super+Shift+Esc`` to
 return to the workspace.
 
+The workspace embeds your default terminal emulator in the **Terminal** and
+**Eternal** panes. Choose the terminal in Preferred Applications. The emulator
+uses its own appearance and keybindings.
+
 In the X11 workspace, Cinnamon’s **Show Desktop** action toggles Nemo’s desktop
 icons and Cinnamon wallpaper inside the YHWH focus pane. Open files and apps
 from the desktop as usual. Closing the selected workspace, native app, or
