@@ -1,13 +1,9 @@
 Binnamon
 ========
 
-Binnamon is a fork of Cinnamon that uses YHWH as the desktop. It opens the
-YHWH Electron app from the local checkout, so changes to YHWH carry over when
-the app runs in Binnamon. The Cinnamon panel and System Settings remain
-available. Muffin manages native applications such as VLC as windows in the
-Binnamon session. Native windows open as tabs in YHWH. The session skips the
-Nemo desktop and starts a small set of desktop services for input, settings,
-accessibility, and screen locking.
+Binnamon is a Cinnamon fork with an optional YHWH workspace. On NixOS the
+default desktop uses the Cinnamon panel, Nemo desktop icons, and standard
+Muffin window management. It shares the signed-in user's Cinnamon preferences.
 
 The name joins Cinnamon with Ben-Ammi, the son born to Lot's younger
 daughter after she and her sister got their father drunk with wine and slept
@@ -17,13 +13,13 @@ the sons of Ammon.
 Starting a session
 ------------------
 
-Select Binnamon in LightDM. The session looks for the built YHWH checkout at
+Select Binnamon in LightDM. To use the YHWH workspace, set
+``BINNAMON_SESSION=1`` in the login environment before starting the session.
+Binnamon looks for the built YHWH checkout at
 ``~/Desktop/stuff/root/src/the-third-mountain/YHWH``. Set
-``BINNAMON_YHWH_CHECKOUT`` in the login environment to point it to another
-checkout. Open apps from the Cinnamon menu or from YHWH, and switch among
-windows from the tab strip or bottom panel. Use ``Super+Shift+Esc`` to return
-to the YHWH workspace. Select Cinnamon in LightDM to log into the regular
-desktop.
+``BINNAMON_YHWH_CHECKOUT`` to use a different checkout. With the YHWH workspace
+enabled, native application windows open as tabs. Use ``Super+Shift+Esc`` to
+return to the workspace.
 
 Open **Profile pictures** in Cinnamon System Settings or **Profiles** in the
 YHWH settings to change the user and root pictures independently. Both open
