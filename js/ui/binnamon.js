@@ -460,7 +460,16 @@ var BinnamonShell = class BinnamonShell {
             this._closeDesktop();
             return true;
         }
-        return this._legacyBridge && focused === this._home;
+        if (!this._home || focused !== this._home)
+            return false;
+
+        // Clicking YHWH's chrome can move focus while a native tab is still
+        // selected. Close that window instead of sending WM_DELETE to the shell.
+        if (this._active)
+            this._closeWindow(this._active);
+        else if (this._layout && !this._legacyBridge)
+            this._requestTab('close-tab');
+        return true;
     }
 
     _activate(window) {
@@ -470,6 +479,11 @@ var BinnamonShell = class BinnamonShell {
         if (window.minimized)
             window.unminimize();
         Main.activateWindow(window);
+    }
+
+    _closeWindow(window) {
+        if (window.can_close())
+            window.delete(global.get_current_time());
     }
 
     _readBridgeFile(name) {
@@ -490,6 +504,10 @@ var BinnamonShell = class BinnamonShell {
         this._layout = valid ? layout : null;
         if (valid) {
             this._legacyBridge = layout.desktopShape !== true;
+            if (this._request && layout.requestSerial === this._request.serial) {
+                this._request = null;
+                this._publish();
+            }
             if (Number.isSafeInteger(layout.tabKeySerial)) {
                 this._registerTabKeys();
                 if (this._tabKeys[0]?.serial <= layout.tabKeySerial) {
@@ -557,8 +575,8 @@ var BinnamonShell = class BinnamonShell {
         const window = [...this._windows.keys()].find(candidate => this._windows.get(candidate).id === action.id);
         if (window && action.action === 'activate')
             this._activate(window);
-        else if (window && action.action === 'close' && window.can_close())
-            window.delete(global.get_current_time());
+        else if (window && action.action === 'close')
+            this._closeWindow(window);
     }
 
     _publish() {
@@ -606,7 +624,7 @@ var BinnamonShell = class BinnamonShell {
             this._addTab(window.get_title() || window.get_wm_class() || 'Application',
                 window === this._active, () => this._activate(window));
             if (window.can_close())
-                this._addTab('×', false, () => window.delete(global.get_current_time()), 'Close application');
+                this._addTab('×', false, () => this._closeWindow(window), 'Close application');
         }
     }
 

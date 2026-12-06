@@ -38,7 +38,8 @@ In the X11 workspace, use your Cinnamon **Show Desktop** shortcut (``Super+D``
 by default) to toggle Nemo’s desktop icons and Cinnamon wallpaper inside the
 YHWH focus pane. Open files and apps from the desktop as usual. Closing the
 selected workspace, native app, or Desktop tab selects its right neighbor,
-or its left neighbor at the end of the bar. ``Ctrl+T`` opens a Welcome tab.
+or its left neighbor at the end of the bar. ``Alt+F4`` closes the selected tab
+even when focus is on the YHWH controls. ``Ctrl+T`` opens a Welcome tab.
 
 Drag tabs within the Workspace or Native applications list to reorder them.
 
