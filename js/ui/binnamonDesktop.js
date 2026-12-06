@@ -50,6 +50,11 @@ var DesktopPane = class DesktopPane {
         return monitor === this._monitor?.index ? this._pane : null;
     }
 
+    focus() {
+        this._focusPending = true;
+        this._syncWindows();
+    }
+
     update(pane, visible) {
         const monitor = Main.layoutManager.primaryMonitor;
         const geometryChanged = this._monitor?.index !== monitor?.index ||

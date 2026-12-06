@@ -29,6 +29,7 @@ var BinnamonShell = class BinnamonShell {
         this._rootSession = Gio.Credentials.new().get_unix_user() === 0;
         this._home = null;
         this._active = null;
+        this._hiddenWindow = null;
         this._closingActive = null;
         this._desktop = Meta.is_wayland_compositor() ? null : new imports.ui.binnamonDesktop.DesktopPane();
         this._showingDesktop = false;
@@ -235,10 +236,13 @@ var BinnamonShell = class BinnamonShell {
             this._request = null;
             this._tabKeys = [];
             this._syncTabKeys();
+            this._hiddenWindow = null;
             this._retryHome();
         } else if (this._terminalWindows.has(window)) {
             this._terminalWindows.delete(window);
         } else {
+            if (this._hiddenWindow === window)
+                this._hiddenWindow = null;
             const index = [...this._windows.keys()].indexOf(window);
             this._windows.delete(window);
             if (this._active === window || this._closingActive === window) {
@@ -260,7 +264,7 @@ var BinnamonShell = class BinnamonShell {
             return;
         if (window === this._home)
             window.unminimize();
-        else if (window === this._active)
+        else if (window === this._active && window !== this._hiddenWindow)
             this.showHome();
     }
 
@@ -390,6 +394,8 @@ var BinnamonShell = class BinnamonShell {
 
     _activate(window) {
         this._setActive(window);
+        if (this._surfaceHidden(this._windows.get(window).id))
+            return;
         if (window.minimized)
             window.unminimize();
         Main.activateWindow(window);
@@ -459,6 +465,18 @@ var BinnamonShell = class BinnamonShell {
                 this.showHome();
             return;
         }
+        if (action.action === 'focus-home') {
+            if (this._home)
+                Main.activateWindow(this._home);
+            return;
+        }
+        if (action.action === 'focus-native') {
+            if (this._active && !this._active.minimized)
+                Main.activateWindow(this._active);
+            else if (this._showingDesktop)
+                this._desktop.focus();
+            return;
+        }
         if (action.action === 'welcome') {
             this._closeDesktop();
             return;
@@ -526,6 +544,10 @@ var BinnamonShell = class BinnamonShell {
         });
     }
 
+    _surfaceHidden(id) {
+        return this._layout?.nativeVisible === false && this._layout.externalTab === id;
+    }
+
     _syncGeometry() {
         const monitor = Main.layoutManager.primaryIndex;
         if (monitor < 0)
@@ -549,17 +571,31 @@ var BinnamonShell = class BinnamonShell {
 
         const frame = this._home?.get_frame_rect();
         const pane = (integrated && paneBounds(this._layout, frame, base)) || base;
-        this._desktop?.update(integrated ? pane : null, this._showingDesktop);
+        this._desktop?.update(integrated ? pane : null, this._showingDesktop && !this._surfaceHidden('desktop'));
         if (this._active) {
-            this._fitWindow(this._active, pane);
-            this._clipToPane(this._active, this._windows.get(this._active).actor, pane);
+            const window = this._active, { id, actor } = this._windows.get(window);
+            const hidden = this._surfaceHidden(id), restoring = this._hiddenWindow === window && !hidden;
+            this._hiddenWindow = hidden ? window : null;
+            if (hidden) {
+                if (!window.minimized)
+                    window.minimize();
+            } else {
+                this._fitWindow(window, pane);
+                this._clipToPane(window, actor, pane);
+                if (restoring) {
+                    window.unminimize();
+                    Main.activateWindow(window);
+                }
+            }
+        } else {
+            this._hiddenWindow = null;
         }
         this._placeTerminals(frame, base);
     }
 
     _placeTerminals(frame, base) {
         const active = this._terminal.active;
-        const pane = frame && active && !this._active && !this._showingDesktop && paneBounds(active, frame, base);
+        const pane = frame && active && paneBounds(active, frame, base);
         for (const [window, info] of this._terminalWindows) {
             if (!this._terminal.windows.includes(info.title)) {
                 window.delete(global.get_current_time());
