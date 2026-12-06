@@ -1,9 +1,9 @@
 Binnamon
 ========
 
-Binnamon is a Cinnamon fork with an optional YHWH workspace. On NixOS the
-default desktop uses the Cinnamon panel, Nemo desktop icons, and standard
-Muffin window management. It shares the signed-in user's Cinnamon preferences.
+Binnamon is a Cinnamon fork with a YHWH workspace, the Cinnamon panel, Nemo
+desktop icons, and Muffin window management. It shares the signed-in user's
+Cinnamon preferences.
 
 The name joins Cinnamon with Ben-Ammi, the son born to Lot's younger
 daughter after she and her sister got their father drunk with wine and slept
@@ -13,9 +13,9 @@ the sons of Ammon.
 Starting a session
 ------------------
 
-Select Binnamon in LightDM. To use the YHWH workspace, set
-``BINNAMON_SESSION=1`` in the login environment before starting the session.
-Binnamon looks for the built YHWH checkout at
+Select Binnamon in LightDM to start the YHWH workspace on NixOS. Set
+``BINNAMON_SESSION=0`` in the login environment to use the conventional Cinnamon
+desktop. Binnamon looks for the built YHWH checkout at
 ``~/Desktop/stuff/root/src/the-third-mountain/YHWH``. Set
 ``BINNAMON_YHWH_CHECKOUT`` to use a different checkout. With the YHWH workspace
 enabled, native application windows open as tabs. Use ``Super+Shift+Esc`` to
@@ -30,11 +30,11 @@ maximized terminal. ``Ctrl+Shift+F`` hides both panes and restores their
 previous layout on the next press. These shortcuts also work in native app
 tabs and on the X11 Desktop tab.
 
-In the X11 workspace, Cinnamon’s **Show Desktop** action toggles Nemo’s desktop
-icons and Cinnamon wallpaper inside the YHWH focus pane. Open files and apps
-from the desktop as usual. Closing the selected workspace, native app, or
-Desktop tab selects its right neighbor, or its left neighbor at the end of
-the bar. ``Ctrl+T`` opens a Welcome tab.
+In the X11 workspace, use your Cinnamon **Show Desktop** shortcut (``Super+D``
+by default) to toggle Nemo’s desktop icons and Cinnamon wallpaper inside the
+YHWH focus pane. Open files and apps from the desktop as usual. Closing the
+selected workspace, native app, or Desktop tab selects its right neighbor,
+or its left neighbor at the end of the bar. ``Ctrl+T`` opens a Welcome tab.
 
 Drag workspace, native app, and Desktop tabs into any order in the same bar.
 The insertion line shows the exact destination before you release.
