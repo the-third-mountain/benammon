@@ -63,6 +63,11 @@ module.exports = function syncTabs(state) {
     model.tabList.style.display = tabs.length ? 'flex' : 'none';
   }
 
+  const dialogOpen = Boolean(document.getElementById('dialog')?.open);
+  if (dialogOpen && !model.dialogOpen && model.active !== null)
+    model.actions.push({ action: 'home' });
+  model.dialogOpen = dialogOpen;
+
   const { x, y, width, height } = workspace.getBoundingClientRect();
   return {
     layout: { x, y, width, height, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight },

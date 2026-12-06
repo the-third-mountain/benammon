@@ -6,8 +6,8 @@ YHWH Electron app from the local checkout, so changes to YHWH carry over when
 the app runs in Binnamon. The Cinnamon panel and System Settings remain
 available. Muffin manages native applications such as VLC as windows in the
 Binnamon session. Native windows open as tabs in YHWH. The session skips the
-Nemo desktop and starts a small set of
-desktop services for input, settings, accessibility, and screen locking.
+Nemo desktop and starts a small set of desktop services for input, settings,
+accessibility, and screen locking.
 
 The name joins Cinnamon with Ben-Ammi, the son born to Lot's younger
 daughter after she and her sister got their father drunk with wine and slept
@@ -24,6 +24,10 @@ checkout. Open apps from the Cinnamon menu or from YHWH, and switch among
 windows from the tab strip or bottom panel. Use ``Super+Shift+Esc`` to return
 to the YHWH workspace. Select Cinnamon in LightDM to log into the regular
 desktop.
+
+Open **Profile pictures** in Cinnamon System Settings or **Profiles** in the
+YHWH settings to change the user and root pictures independently. Both open
+the same settings and use the same picture files for the signed-in account.
 
 Upstream Cinnamon
 =================

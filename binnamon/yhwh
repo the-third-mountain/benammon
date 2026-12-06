@@ -15,4 +15,4 @@ fi
 
 cd -- "$checkout"
 unset ELECTRON_RUN_AS_NODE YHWH_DESKTOP_FLAVOR YHWH_INTERFACE YHWH_TAB
-exec ./bin/yhwh-default --desktop-launch --ozone-platform=x11
+exec ./bin/yhwh-default --desktop-launch --ozone-platform=x11 "$@"
