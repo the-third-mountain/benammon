@@ -469,7 +469,7 @@ var BinnamonShell = class BinnamonShell {
         }
         if (action.action === 'focus-home') {
             if (this._home)
-                Main.activateWindow(this._home);
+                this._home.activate(global.get_current_time());
             return;
         }
         if (action.action === 'focus-native') {
