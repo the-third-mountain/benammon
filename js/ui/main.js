@@ -482,6 +482,7 @@ function start() {
     _startDate = new Date();
 
     global.display.connect('restart', () => {
+        binnamonShell?.prepareRestart();
         global.real_restart();
         return true;
     });
@@ -524,6 +525,8 @@ function start() {
         }
     });
 
+    binnamonShell?.start();
+
     Promise.all([
         AppletManager.init(),
         ExtensionSystem.init(),
@@ -561,8 +564,6 @@ function start() {
                 backgroundManager.showBackground();
             setRunState(RunState.RUNNING);
         }
-
-        binnamonShell?.start();
 
         if (do_login_sound && !global.session_running)
 		    soundManager.play('login');

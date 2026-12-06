@@ -13,17 +13,21 @@ the sons of Ammon.
 Starting a session
 ------------------
 
-Select Binnamon in LightDM to start the YHWH workspace on NixOS. Set
-``BINNAMON_SESSION=0`` in the login environment to use the conventional Cinnamon
-desktop. Binnamon looks for the built YHWH checkout at
+Select **Binnamon** in LightDM to start the YHWH workspace on NixOS.
+Binnamon looks for the built YHWH checkout at
 ``~/Desktop/stuff/root/src/the-third-mountain/YHWH``. Set
 ``BINNAMON_YHWH_CHECKOUT`` to use a different checkout. With the YHWH workspace
 enabled, native application windows open as tabs. Use ``Super+Shift+Esc`` to
 return to the workspace.
 
-The workspace embeds your default terminal emulator in the **Terminal** and
-**Eternal** panes. Choose the terminal in Preferred Applications. The emulator
-uses its own appearance and keybindings.
+Restarting the Cinnamon window manager keeps the running YHWH workspace
+connected, including its open documents and terminal sessions.
+
+``Ctrl+B`` cycles YHWH's built-in **Terminal** pane through split, maximized,
+and hidden. **Eternal** also runs in YHWH's built-in terminal. Application
+launch shortcuts configured in Cinnamon, including its external terminal
+shortcut, open their own windows. Binnamon lists those windows in the bottom
+panel and in the **Native applications** list beside the YHWH tabs.
 
 ``Ctrl+Shift+E`` shows or hides Files. ``Ctrl+Shift+B`` shows or hides the
 maximized terminal. ``Ctrl+Shift+F`` hides both panes and restores their
@@ -36,8 +40,7 @@ YHWH focus pane. Open files and apps from the desktop as usual. Closing the
 selected workspace, native app, or Desktop tab selects its right neighbor,
 or its left neighbor at the end of the bar. ``Ctrl+T`` opens a Welcome tab.
 
-Drag workspace, native app, and Desktop tabs into any order in the same bar.
-The insertion line shows the exact destination before you release.
+Drag tabs within the Workspace or Native applications list to reorder them.
 
 Open **Profile pictures** in Cinnamon System Settings or **Profiles** in the
 YHWH settings to change the user and root pictures independently. Both open

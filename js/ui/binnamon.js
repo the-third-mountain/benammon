@@ -6,9 +6,16 @@ const Main = imports.ui.main;
 
 const HOME_CLASSES = ['yhwh', 'yhwh-development'];
 const ROOT_HOME_CLASS = 'com.thedynamiclinker.sinammon';
+const RESTART_BRIDGE = 'BINNAMON_RESTART_BRIDGE_DIR';
 const TAB_HEIGHT = 39;
 const TAB_STYLE = 'color: #e4e0ec; background-color: #25242b; padding: 3px 10px; border-radius: 5px;';
 const ACTIVE_TAB_STYLE = 'color: #fff; background-color: #464052; padding: 3px 10px; border-radius: 5px;';
+
+function windowId(window) {
+    // X11 clients retain their window IDs when Muffin restarts.
+    const xid = Meta.is_wayland_compositor() ? 0 : window.get_xwindow();
+    return String(xid || window.get_stable_sequence());
+}
 
 function paneBounds(layout, frame, area) {
     const { x, y, width, height, viewportWidth, viewportHeight } = layout;
@@ -24,6 +31,7 @@ function paneBounds(layout, frame, area) {
 var BinnamonShell = class BinnamonShell {
     constructor() {
         this._windows = new Map();
+        this._fitAttempts = new WeakMap();
         this._terminalWindows = new Map();
         this._terminal = { windows: [], active: null };
         this._rootSession = Gio.Credentials.new().get_unix_user() === 0;
@@ -37,15 +45,20 @@ var BinnamonShell = class BinnamonShell {
         this._redirectingDesktop = false;
         this._legacyBridge = false;
         this._request = null;
-        this._requestSerial = 0;
+        this._requestSerial = Date.now();
         this._tabKeys = [];
         this._tabKeySerial = Date.now();
         this._tabKeysRegistered = false;
         this._layout = null;
+        this._lastPublished = null;
+        this._tabsDirty = true;
+        this._titleUpdateId = 0;
         this._syncId = 0;
         this._retryId = 0;
         this._child = null;
         this._shuttingDown = false;
+        this._restarting = false;
+        this._reconnecting = false;
 
         this._tabs = new St.BoxLayout({ style: 'spacing: 4px;' });
         this._tabBar = new St.ScrollView({
@@ -76,19 +89,27 @@ var BinnamonShell = class BinnamonShell {
         Main.layoutManager.addChrome(this._status);
 
         try {
-            this._bridgeDir = GLib.dir_make_tmp('binnamon-XXXXXX');
+            const previousBridge = GLib.getenv(RESTART_BRIDGE);
+            GLib.unsetenv(RESTART_BRIDGE);
+            this._bridgeDir = previousBridge && GLib.file_test(previousBridge, GLib.FileTest.IS_DIR)
+                ? previousBridge : GLib.dir_make_tmp('binnamon-XXXXXX');
+            this._reconnecting = this._bridgeDir === previousBridge;
             this._bridgeMonitor = Gio.File.new_for_path(this._bridgeDir)
                 .monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, null);
-            this._bridgeMonitor.connect('changed', (_monitor, file, otherFile) => {
-                for (const name of [file.get_basename(), otherFile?.get_basename()]) {
-                    if (name === 'layout.json')
-                        this._readLayout();
-                    else if (name === 'actions.json')
-                        this._readAction();
-                    else if (name === 'terminal.json')
-                        this._readTerminal();
-                }
+            this._bridgeMonitor.connect('changed', (_monitor, file, otherFile, event) => {
+                // Writers replace finished files atomically. The rename's destination
+                // is ready to read, while write notifications for temporary files are not.
+                if (event === Gio.FileMonitorEvent.CHANGED || event === Gio.FileMonitorEvent.ATTRIBUTE_CHANGED)
+                    return;
+                const name = (otherFile || file).get_basename();
+                if (name === 'layout.json')
+                    this._readLayout();
+                else if (name === 'actions.json')
+                    this._readAction();
+                else if (name === 'terminal.json')
+                    this._readTerminal();
             });
+            this._readTerminal();
         } catch (error) {
             global.logWarning(`Binnamon bridge unavailable: ${error.message}`);
         }
@@ -115,20 +136,36 @@ var BinnamonShell = class BinnamonShell {
     }
 
     start() {
+        if (this._reconnecting) {
+            this._retryHome();
+            return;
+        }
         this._launchHome();
-        this._desktop?.start();
+    }
+
+    prepareRestart() {
+        if (this._bridgeDir) {
+            GLib.setenv(RESTART_BRIDGE, this._bridgeDir, true);
+            this._restarting = true;
+        }
     }
 
     _launchHome() {
+        if (this._reconnecting && !this._shuttingDown) {
+            // Muffin may expose the existing actors after the shell starts.
+            for (const actor of global.get_window_actors())
+                this.mapWindow(actor);
+            this._reconnecting = false;
+            this._publish();
+            this._readAction();
+        }
         if (this._home || this._child || this._shuttingDown)
             return;
         try {
             const launcher = new Gio.SubprocessLauncher({ flags: Gio.SubprocessFlags.NONE });
             launcher.unsetenv('DESKTOP_AUTOSTART_ID');
-            if (this._bridgeDir) {
+            if (this._bridgeDir)
                 launcher.setenv('BINNAMON_BRIDGE_DIR', this._bridgeDir, true);
-                launcher.setenv('YHWH_NATIVE_TERMINAL_DIR', this._bridgeDir, true);
-            }
             this._status.label = 'Starting YHWH…';
             this._child = launcher.spawnv(['binnamon-yhwh']);
             this._child.wait_async(null, (child, result) => {
@@ -172,7 +209,7 @@ var BinnamonShell = class BinnamonShell {
         const wmClass = window.get_wm_class()?.toLowerCase();
         const home = !this._home && window.get_window_type() === Meta.WindowType.NORMAL &&
             (HOME_CLASSES.includes(wmClass) || (this._rootSession && wmClass === ROOT_HOME_CLASS));
-        const info = { id: String(window.get_stable_sequence()), actor };
+        const info = { id: windowId(window), actor };
         if (home) {
             this._home = window;
             window.stick();
@@ -188,9 +225,17 @@ var BinnamonShell = class BinnamonShell {
         });
         window.connect('unmanaged', () => this._unmanage(window));
         window.connect('notify::title', () => {
-            if (this._windows.has(window))
-                this._adoptTerminal(window, actor);
-            this._publish();
+            if (!this._windows.has(window))
+                return;
+            this._adoptTerminal(window, actor);
+            // Some apps update their title several times a second.
+            if (!this._titleUpdateId) {
+                this._titleUpdateId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
+                    this._titleUpdateId = 0;
+                    this._publish();
+                    return GLib.SOURCE_REMOVE;
+                });
+            }
         });
         window.connect('notify::minimized', () => this._minimized(window));
         for (const signal of ['size-changed', 'position-changed', 'notify::decorated',
@@ -229,6 +274,8 @@ var BinnamonShell = class BinnamonShell {
     }
 
     _unmanage(window) {
+        if (this._restarting)
+            return;
         if (this._home === window) {
             this._home = null;
             this._layout = null;
@@ -515,6 +562,8 @@ var BinnamonShell = class BinnamonShell {
     }
 
     _publish() {
+        if (this._restarting || this._reconnecting)
+            return;
         if (this._bridgeDir) {
             const state = {
                 active: this._windows.get(this._active)?.id ?? null,
@@ -528,15 +577,29 @@ var BinnamonShell = class BinnamonShell {
                 })),
             };
             try {
-                GLib.file_set_contents(GLib.build_filenamev([this._bridgeDir, 'windows.json']), JSON.stringify(state));
+                const serialized = JSON.stringify(state);
+                if (serialized !== this._lastPublished) {
+                    const path = GLib.build_filenamev([this._bridgeDir, 'windows.json']);
+                    const temporary = path + '.tmp';
+                    // The bridge can be rebuilt on login. Give readers a complete
+                    // snapshot without forcing a disk flush from the window manager.
+                    GLib.file_set_contents_full(temporary, serialized, GLib.FileSetContentsFlags.NONE, 0o600);
+                    Gio.File.new_for_path(temporary).move(Gio.File.new_for_path(path), Gio.FileCopyFlags.OVERWRITE, null, null);
+                    this._lastPublished = serialized;
+                }
             } catch (error) {
                 global.logWarning(`Binnamon could not publish its windows: ${error.message}`);
             }
         }
-        this._updateTabBar();
+        this._tabsDirty = true;
+        if (this._tabBar.visible)
+            this._updateTabBar();
     }
 
     _updateTabBar() {
+        if (!this._tabsDirty)
+            return;
+        this._tabsDirty = false;
         this._tabs.destroy_all_children();
         this._addTab('YHWH', !this._active && !this._showingDesktop, () => this.showHome());
         for (const window of this._windows.keys()) {
@@ -585,6 +648,8 @@ var BinnamonShell = class BinnamonShell {
         const tabHeight = showTabs ? TAB_HEIGHT * St.ThemeContext.get_for_stage(global.stage).scale_factor : 0;
         this._tabBar.set_position(area.x, area.y);
         this._tabBar.set_size(area.width, tabHeight);
+        if (showTabs)
+            this._updateTabBar();
         this._tabBar.visible = showTabs;
         const [, , statusWidth, statusHeight] = this._status.get_preferred_size();
         this._status.set_position(area.x + (area.width - statusWidth) / 2,
@@ -649,7 +714,15 @@ var BinnamonShell = class BinnamonShell {
         if (window.get_maximized())
             window.unmaximize(Meta.MaximizeFlags.BOTH);
         const frame = window.get_frame_rect();
-        if (window.allows_resize()) {
+        // Size hints can keep a client at a different size than the pane. Submit a
+        // fresh request when either the pane or the client's observed frame changes.
+        const resizable = window.allows_resize();
+        const attempt = [x, y, width, height, frame.x, frame.y, frame.width, frame.height, resizable];
+        const last = this._fitAttempts.get(window);
+        if (last && last.every((value, index) => value === attempt[index]))
+            return;
+        this._fitAttempts.set(window, attempt);
+        if (resizable) {
             if (frame.x !== x || frame.y !== y || frame.width !== width || frame.height !== height)
                 window.move_resize_frame(false, x, y, width, height);
         } else {
@@ -674,10 +747,14 @@ var BinnamonShell = class BinnamonShell {
 
     _shutdown() {
         this._shuttingDown = true;
-        this._desktop?.destroy();
         this._bridgeMonitor?.cancel();
+        if (this._titleUpdateId)
+            GLib.source_remove(this._titleUpdateId);
+        if (this._restarting)
+            return;
+        this._desktop?.destroy();
         if (this._bridgeDir) {
-            for (const name of ['actions.json', 'layout.json', 'terminal.json', 'windows.json'])
+            for (const name of ['actions.json', 'layout.json', 'terminal.json', 'windows.json', 'windows.json.tmp'])
                 GLib.unlink(GLib.build_filenamev([this._bridgeDir, name]));
             GLib.rmdir(this._bridgeDir);
         }

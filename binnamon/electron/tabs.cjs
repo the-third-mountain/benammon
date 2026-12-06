@@ -6,12 +6,16 @@ module.exports = function syncTabs(state) {
   const cacheKey = Symbol.for('binnamon.windowTabs');
   if (!globalThis[cacheKey]) {
     const tabList = document.createElement('nav');
+    tabList.className = 'binnamon-native-tabs';
     tabList.setAttribute('aria-label', 'Native applications');
     tabList.setAttribute('role', 'tablist');
     tabList.style.cssText = 'display:flex; min-width:0; overflow:auto; scrollbar-width:none; gap:3px';
     appTabs.after(tabList);
     const style = document.createElement('style');
-    style.textContent = `.binnamon-native-active #tabs .tab[aria-selected="true"] {
+    style.textContent = `.binnamon-native-tabs :is(.tab, .tab > span, .tab > button) {
+      cursor: default;
+    }
+    .binnamon-native-active #tabs .tab[aria-selected="true"] {
       background: transparent;
       border-color: transparent;
       color: var(--muted);

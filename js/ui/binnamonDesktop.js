@@ -11,9 +11,7 @@ var DesktopPane = class DesktopPane {
         this._visible = false;
         this._focusPending = false;
         this._process = null;
-        this._background = Meta.X11BackgroundActor.new_for_display(global.display);
-        this._background.hide();
-        global.window_group.insert_child_above(this._background, global.background_actor);
+        this._background = null;
     }
 
     track(actor) {
@@ -28,15 +26,16 @@ var DesktopPane = class DesktopPane {
     }
 
     start() {
-        if (this._process || this.windows.size || !GLib.find_program_in_path('nemo-desktop'))
+        if (this._process || this.windows.size)
             return;
 
+        const executable = GLib.getenv('BINNAMON_NEMO_DESKTOP') || GLib.find_program_in_path('nemo-desktop');
+        if (!executable)
+            return;
         try {
             const launcher = new Gio.SubprocessLauncher({ flags: Gio.SubprocessFlags.NONE });
             launcher.unsetenv('DESKTOP_AUTOSTART_ID');
-            // Nemo uses Cinnamon's work rectangles only in a Cinnamon session.
-            launcher.setenv('XDG_SESSION_DESKTOP', 'cinnamon', true);
-            this._process = launcher.spawnv(['nemo-desktop']);
+            this._process = launcher.spawnv([executable]);
             this._process.wait_async(null, (process, result) => {
                 process.wait_finish(result);
                 this._process = null;
@@ -59,17 +58,24 @@ var DesktopPane = class DesktopPane {
         const monitor = Main.layoutManager.primaryMonitor;
         const geometryChanged = this._monitor?.index !== monitor?.index ||
             ['x', 'y', 'width', 'height'].some(key => this._pane?.[key] !== pane?.[key]);
-        if (visible && !this._visible)
+        const visibilityChanged = this._visible !== visible;
+        if (!geometryChanged && !visibilityChanged)
+            return;
+        if (visible && visibilityChanged)
             this._focusPending = true;
         else if (!visible)
             this._focusPending = false;
         this._pane = pane;
         this._monitor = monitor;
         this._visible = visible;
-        if (geometryChanged)
+        if (visible && (geometryChanged || visibilityChanged))
             Main.cinnamonDBusService.EmitMonitorsChanged();
 
         if (visible && pane && monitor) {
+            if (!this._background) {
+                this._background = Meta.X11BackgroundActor.new_for_display(global.display);
+                global.window_group.insert_child_above(this._background, global.background_actor);
+            }
             // Fit the live Cinnamon wallpaper to the pane, including the far edge
             // that would otherwise be hidden by YHWH's sidebar.
             const scaleX = pane.width / monitor.width;
@@ -79,7 +85,7 @@ var DesktopPane = class DesktopPane {
             this._background.set_scale(scaleX, scaleY);
             this._background.show();
         } else {
-            this._background.hide();
+            this._background?.hide();
         }
         this._syncWindows();
     }
@@ -97,6 +103,6 @@ var DesktopPane = class DesktopPane {
 
     destroy() {
         this._process?.force_exit();
-        this._background.destroy();
+        this._background?.destroy();
     }
 };
