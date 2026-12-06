@@ -36,6 +36,9 @@ from the desktop as usual. Closing the selected workspace, native app, or
 Desktop tab selects its right neighbor, or its left neighbor at the end of
 the bar. ``Ctrl+T`` opens a Welcome tab.
 
+Drag workspace, native app, and Desktop tabs into any order in the same bar.
+The insertion line shows the exact destination before you release.
+
 Open **Profile pictures** in Cinnamon System Settings or **Profiles** in the
 YHWH settings to change the user and root pictures independently. Both open
 the same settings and use the same picture files for the signed-in account.
