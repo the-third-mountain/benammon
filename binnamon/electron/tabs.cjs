@@ -17,21 +17,21 @@ module.exports = function syncTabs(state) {
       color: var(--muted);
     }`;
     document.head.append(style);
-    const model = { tabList, actions: [], active: null, windows: [], signature: '' };
+    const model = { tabList, actions: [], active: null, windows: [], signature: '', tabKeySerial: 0 };
     globalThis[cacheKey] = model;
     appTabs.addEventListener('yhwh:activate-first-native-tab', () => {
       const first = model.windows[0];
       if (first && model.active === null) model.actions.push({ action: 'activate', id: first.id });
     });
     document.addEventListener('click', event => {
-      if (model.active !== null && !tabList.contains(event.target) && !event.target.closest('#tabs [data-close-tab]')) {
-        model.actions.push({ action: 'home' });
-      }
+      if (tabList.contains(event.target) || event.target.closest('#tabs [data-close-tab]')) return;
+      if (model.active !== null || event.target.closest('#tabs [data-tab]'))
+        model.actions.push({ action: 'home', ifNative: document.hasFocus() });
     }, true);
   }
 
   const model = globalThis[cacheKey];
-  const signature = JSON.stringify(state);
+  const signature = JSON.stringify([state.active, state.windows, state.request]);
   if (signature !== model.signature) {
     model.signature = signature;
     model.active = state.active;
@@ -79,10 +79,16 @@ module.exports = function syncTabs(state) {
   if (dialogOpen && !model.dialogOpen && model.active !== null)
     model.actions.push({ action: 'home' });
   model.dialogOpen = dialogOpen;
+  for (const { serial, combo } of state.tabKeys || []) {
+    if (serial <= model.tabKeySerial) continue;
+    model.tabKeySerial = serial;
+    appTabs.dispatchEvent(new CustomEvent('yhwh:desktop-tab-key', { detail: combo }));
+  }
 
-  const { x, y, width, height } = workspace.getBoundingClientRect();
+  const pane = workspace.getClientRects().length ? workspace : document.getElementById('workspace');
+  const { x, y, width, height } = pane.getBoundingClientRect();
   return {
-    layout: { x, y, width, height, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight },
+    layout: { x, y, width, height, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight, tabKeySerial: model.tabKeySerial },
     actions: model.actions.splice(0),
   };
 };

@@ -37,6 +37,9 @@ var BinnamonShell = class BinnamonShell {
         this._legacyBridge = false;
         this._request = null;
         this._requestSerial = 0;
+        this._tabKeys = [];
+        this._tabKeySerial = Date.now();
+        this._tabKeysEnabled = false;
         this._layout = null;
         this._syncId = 0;
         this._retryId = 0;
@@ -230,6 +233,8 @@ var BinnamonShell = class BinnamonShell {
             this._layout = null;
             this._legacyBridge = false;
             this._request = null;
+            this._tabKeys = [];
+            this._syncTabKeys();
             this._retryHome();
         } else if (this._terminalWindows.has(window)) {
             this._terminalWindows.delete(window);
@@ -260,6 +265,7 @@ var BinnamonShell = class BinnamonShell {
     }
 
     _focusChanged() {
+        this._syncTabKeys();
         // Muffin can move focus before the closing window is removed.
         if (this._closingActive)
             return;
@@ -316,6 +322,28 @@ var BinnamonShell = class BinnamonShell {
         } else {
             Main.keybindingManager.removeHotKey('binnamon-desktop-close');
             Main.keybindingManager.removeHotKey('binnamon-desktop-new-tab');
+        }
+    }
+
+    _syncTabKeys() {
+        const focused = global.display.focus_window;
+        const enabled = Boolean(this._home && Number.isSafeInteger(this._layout?.tabKeySerial) &&
+            focused !== this._home && focused?.get_transient_for() !== this._home);
+        if (enabled === this._tabKeysEnabled)
+            return;
+        this._tabKeysEnabled = enabled;
+        for (const [modifier, prefix] of [['Control', 'ctrl'], ['Alt', 'alt']]) {
+            for (let number = 1; number <= 9; number++) {
+                const name = `binnamon-tab-${prefix}-${number}`;
+                if (enabled) {
+                    Main.keybindingManager.addHotKey(name, `<${modifier}>${number}`, () => {
+                        this._tabKeys.push({ serial: ++this._tabKeySerial, combo: `${prefix}/${number}` });
+                        this._publish();
+                    });
+                } else {
+                    Main.keybindingManager.removeHotKey(name);
+                }
+            }
         }
     }
 
@@ -385,9 +413,14 @@ var BinnamonShell = class BinnamonShell {
         this._layout = valid ? layout : null;
         if (valid) {
             this._legacyBridge = layout.desktopShape !== true;
+            if (this._tabKeys.length && Number.isSafeInteger(layout.tabKeySerial)) {
+                this._tabKeys = this._tabKeys.filter(key => key.serial > layout.tabKeySerial);
+                this._publish();
+            }
             if (this._legacyBridge && this._showingDesktop)
                 this.showHome();
         }
+        this._syncTabKeys();
         this._queueLayout();
     }
 
@@ -422,7 +455,8 @@ var BinnamonShell = class BinnamonShell {
             return;
         GLib.unlink(GLib.build_filenamev([this._bridgeDir, 'actions.json']));
         if (action.action === 'home') {
-            this.showHome();
+            if (!action.ifNative || this._active || this._showingDesktop)
+                this.showHome();
             return;
         }
         if (action.action === 'welcome') {
@@ -442,6 +476,7 @@ var BinnamonShell = class BinnamonShell {
                 active: this._windows.get(this._active)?.id ?? null,
                 desktop: this._showingDesktop,
                 request: this._request,
+                tabKeys: this._tabKeys,
                 terminals: [...this._terminalWindows.values()].map(info => info.title),
                 windows: [...this._windows].map(([window, { id }]) => ({
                     id,
