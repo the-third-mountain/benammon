@@ -5,6 +5,7 @@ const St = imports.gi.St;
 const Main = imports.ui.main;
 
 const HOME_CLASSES = ['yhwh', 'yhwh-development'];
+const ROOT_HOME_CLASS = 'com.thedynamiclinker.sinammon';
 const TAB_HEIGHT = 39;
 const TAB_STYLE = 'color: #e4e0ec; background-color: #25242b; padding: 3px 10px; border-radius: 5px;';
 const ACTIVE_TAB_STYLE = 'color: #fff; background-color: #464052; padding: 3px 10px; border-radius: 5px;';
@@ -12,6 +13,7 @@ const ACTIVE_TAB_STYLE = 'color: #fff; background-color: #464052; padding: 3px 1
 var BinnamonShell = class BinnamonShell {
     constructor() {
         this._windows = new Map();
+        this._rootSession = Gio.Credentials.new().get_unix_user() === 0;
         this._home = null;
         this._active = null;
         this._layout = null;
@@ -132,8 +134,9 @@ var BinnamonShell = class BinnamonShell {
         if (this._windows.has(window) || this._home === window)
             return true;
 
+        const wmClass = window.get_wm_class()?.toLowerCase();
         const home = !this._home && window.get_window_type() === Meta.WindowType.NORMAL &&
-            HOME_CLASSES.includes(window.get_wm_class()?.toLowerCase());
+            (HOME_CLASSES.includes(wmClass) || (this._rootSession && wmClass === ROOT_HOME_CLASS));
         const info = { id: String(window.get_stable_sequence()), actor };
         if (home) {
             this._home = window;
