@@ -1,0 +1,29 @@
+#!/bin/sh
+set -eu
+case "${1:-}" in
+    -h|--help)
+        printf '%s\n' 'yhwh-benammon — Open the GTK desktop workspace' '' \
+            'Usage: yhwh benammon [PATH]' \
+            '       yhwh benammon --session [CINNAMON OPTIONS]'
+        ;;
+    --session)
+        shift
+        export PATH="$(cd -- "$(dirname -- "$0")" && pwd):$PATH"
+        if command -v binnamon-session >/dev/null 2>&1; then
+            exec binnamon-session "$@"
+        fi
+        root=$(dirname -- "$(dirname -- "$(realpath -- "$0")")")
+        if [ -x "$root/build/runtime/bin/binnamon-session" ]; then
+            exec "$root/build/runtime/bin/binnamon-session" "$@"
+        fi
+        printf '%s\n' 'Install the Benammon session with make install first.' >&2
+        exit 1
+        ;;
+    *)
+        if command -v yhwh-sinammon >/dev/null 2>&1; then
+            exec yhwh-sinammon --desktop-launch "$@"
+        fi
+        printf '%s\n' 'Install the Sinammon GTK workspace with yhwh install sinammon first.' >&2
+        exit 1
+        ;;
+esac

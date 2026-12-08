@@ -1,0 +1,21 @@
+.TH YHWH-BENAMMON 1
+.SH NAME
+yhwh-benammon \- open the Benammon GTK workspace or X11 session
+.SH SYNOPSIS
+.B yhwh benammon
+.RI [ path ]
+.br
+.B yhwh benammon --session
+.RI [ cinnamon-options ]
+.SH DESCRIPTION
+Open the YHWH GTK workspace using Sinammon. With
+.B --session
+start the Benammon Cinnamon desktop session. The desktop integrates the
+YHWH workspace with Muffin window management, Cinnamon's panels, and Nemo.
+The session bridge starts El from PATH. Set
+.B BINNAMON_YHWH_CHECKOUT
+to use an El checkout for development.
+.SH SEE ALSO
+.BR yhwh (1),
+.BR yhwh-sinammon (1),
+.BR yhwh-el (1)

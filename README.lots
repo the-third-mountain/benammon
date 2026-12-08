@@ -14,9 +14,8 @@ Starting a session
 ------------------
 
 Select **Binnamon** in LightDM to start the YHWH workspace on NixOS.
-Binnamon looks for the built YHWH checkout at
-``~/Desktop/stuff/root/src/the-third-mountain/YHWH``. Set
-``BINNAMON_YHWH_CHECKOUT`` to use a different checkout. With the YHWH workspace
+Benammon runs ``yhwh-el`` from PATH. Set
+``BINNAMON_YHWH_CHECKOUT`` to use an El checkout. With the YHWH workspace
 enabled, native application windows open as tabs. Use ``Super+Shift+Esc`` to
 return to the workspace.
 

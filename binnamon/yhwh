@@ -1,13 +1,18 @@
 #!/bin/sh
 set -eu
 
-checkout=${BINNAMON_YHWH_CHECKOUT:-"$HOME/Desktop/stuff/root/src/the-third-mountain/YHWH"}
-if [ ! -x "$checkout/bin/yhwh-default" ]; then
-    printf 'Binnamon: Cannot find the YHWH launcher in %s. Set BINNAMON_YHWH_CHECKOUT to the YHWH checkout.\n' "$checkout" >&2
+if [ -n "${BINNAMON_YHWH_CHECKOUT:-}" ]; then
+    launcher=$BINNAMON_YHWH_CHECKOUT/bin/yhwh-el
+    if [ ! -x "$launcher" ]; then launcher=$BINNAMON_YHWH_CHECKOUT/bin/yhwh-default; fi
+else
+    launcher=$(command -v yhwh-el || :)
+fi
+if [ -z "$launcher" ] || [ ! -x "$launcher" ]; then
+    printf '%s\n' 'Benammon: install yhwh-el or set BINNAMON_YHWH_CHECKOUT to the El checkout.' >&2
     exit 1
 fi
 
-if [ -n "${BINNAMON_BRIDGE_DIR:-}" ] && [ -f "$checkout/src/yhwh-default/app/binnamon.cjs" ]; then
+if [ -n "${BINNAMON_BRIDGE_DIR:-}" ]; then
     export YHWH_BINNAMON_BRIDGE_DIR=$BINNAMON_BRIDGE_DIR
 fi
 
@@ -15,13 +20,7 @@ if [ "$(id -u)" -eq 0 ]; then
     export GDK_BACKEND=x11
 else
     set -- --ozone-platform=x11 "$@"
-    if [ -n "${BINNAMON_BRIDGE_DIR:-}" ] && [ -z "${YHWH_BINNAMON_BRIDGE_DIR:-}" ] && [ -n "${YHWH_ELECTRON:-}" ]; then
-        bridge=$(dirname -- "$(realpath -- "$0")")
-        export BINNAMON_ELECTRON_RUNTIME=$YHWH_ELECTRON
-        export YHWH_ELECTRON=$bridge/yhwh-electron
-    fi
 fi
 
-cd -- "$checkout"
 unset ELECTRON_RUN_AS_NODE YHWH_DESKTOP_FLAVOR YHWH_INTERFACE YHWH_TAB
-exec ./bin/yhwh-default --desktop-launch "$@"
+exec "$launcher" --desktop-launch "$@"
