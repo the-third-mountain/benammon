@@ -20,6 +20,7 @@ check: build
 	@version="$$(build/runtime/bin/yhwh-benammon --session --version || :)"; test -n "$$version" && printf "%s\n" "$$version"
 	@test -f build/runtime/share/binnamon/js/ui/binnamon.js
 	@test -f build/runtime/share/xsessions/binnamon-session.desktop
+	node --test tests/workspace-keys.test.cjs
 
 deps:
 	@mkdir -p src/deps

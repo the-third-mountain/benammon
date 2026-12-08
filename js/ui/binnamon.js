@@ -11,6 +11,44 @@ const TAB_HEIGHT = 39;
 const TAB_STYLE = 'color: #e4e0ec; background-color: #25242b; padding: 3px 10px; border-radius: 5px;';
 const ACTIVE_TAB_STYLE = 'color: #fff; background-color: #464052; padding: 3px 10px; border-radius: 5px;';
 
+function workspaceKeyBindings(source) {
+    let entries;
+    try {
+        entries = JSON.parse(source);
+    } catch {
+        return null;
+    }
+    if (!Array.isArray(entries))
+        return null;
+
+    const bindings = new Map();
+    const allowedAction = /^[a-z][a-z0-9-]{0,60}$/;
+    const allowedCombo = /^(?:ctrl\/)?(?:alt\/)?(?:shift\/)?(?:meta\/)?[a-z0-9-]+$/;
+    const raw = new Set(['ctrl/l', 'ctrl/y', 'ctrl/z']);
+    for (const entry of entries) {
+        if (!entry || typeof entry.action !== 'string' || typeof entry.combo !== 'string' || typeof entry.gtk !== 'string')
+            continue;
+        const { action, combo, gtk } = entry;
+        if (allowedAction.test(action) && allowedCombo.test(combo) && !raw.has(combo) &&
+            /(?:^|\/)(?:ctrl|alt|meta)\//.test(combo) && gtk.length && gtk.length < 100 && !bindings.has(combo))
+            bindings.set(combo, gtk);
+    }
+    return [...bindings].map(([combo, accelerator]) => [accelerator, combo]);
+}
+
+function legacyWorkspaceKeyBindings() {
+    const bindings = [
+        ['<Control><Shift>b', 'ctrl/shift/b'],
+        ['<Control><Shift>e', 'ctrl/shift/e'],
+        ['<Control><Shift>f', 'ctrl/shift/f'],
+    ];
+    for (const [modifier, prefix] of [['Control', 'ctrl'], ['Alt', 'alt']]) {
+        for (let number = 1; number <= 9; number++)
+            bindings.push([`<${modifier}>${number}`, `${prefix}/${number}`]);
+    }
+    return bindings;
+}
+
 function windowId(window) {
     // X11 clients retain their window IDs when Muffin restarts.
     const xid = Meta.is_wayland_compositor() ? 0 : window.get_xwindow();
@@ -381,15 +419,28 @@ var BinnamonShell = class BinnamonShell {
         if (this._tabKeysRegistered)
             return;
         this._tabKeysRegistered = true;
-        const bindings = [
-            ['<Control><Shift>b', 'ctrl/shift/b'],
-            ['<Control><Shift>e', 'ctrl/shift/e'],
-            ['<Control><Shift>f', 'ctrl/shift/f'],
-        ];
-        for (const [modifier, prefix] of [['Control', 'ctrl'], ['Alt', 'alt']]) {
-            for (let number = 1; number <= 9; number++)
-                bindings.push([`<${modifier}>${number}`, `${prefix}/${number}`]);
+        let child;
+        try {
+            child = Gio.Subprocess.new(['binnamon-yhwh', '--desktop-keys'],
+                Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
+        } catch {
+            this._bindTabKeys(legacyWorkspaceKeyBindings());
+            return;
         }
+        child.communicate_utf8_async(null, null, (_subprocess, result) => {
+            if (this._shuttingDown || this._restarting)
+                return;
+            let bindings;
+            try {
+                const [, output] = child.communicate_utf8_finish(result);
+                if (child.get_successful())
+                    bindings = workspaceKeyBindings(output);
+            } catch {}
+            this._bindTabKeys(bindings || legacyWorkspaceKeyBindings());
+        });
+    }
+
+    _bindTabKeys(bindings) {
         for (const [accelerator, combo] of bindings) {
             const name = `binnamon-tab-${combo.replaceAll('/', '-')}`;
             Main.keybindingManager.addHotKey(name, accelerator, () => {

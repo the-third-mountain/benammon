@@ -24,3 +24,9 @@ two small patches to upstream Muffin and Nemo. Developers can use `make deps`
 to check out and patch the corresponding upstream source under `src/deps`.
 The Cinnamon fork history and its license are retained here. See
 [README.lots](README.lots) for the desktop integration and controls.
+
+Native-window shortcuts use the same bindings from `~/.rc` as El. Set
+`yhwh_desktop_keys` to the space-separated chords that should also work over
+hosted windows, or use an empty value to leave them with the focused app.
+The compositor reads the setting when the desktop session starts.
+Shell and editor shortcuts such as **Ctrl+L** stay with the application.

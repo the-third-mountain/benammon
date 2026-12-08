@@ -12,6 +12,10 @@ if [ -z "$launcher" ] || [ ! -x "$launcher" ]; then
     exit 1
 fi
 
+if [ "${1:-}" = --desktop-keys ]; then
+    exec "$launcher" --workspace-cli desktop-keys "${HOME:-.}"
+fi
+
 if [ -n "${BINNAMON_BRIDGE_DIR:-}" ]; then
     export YHWH_BINNAMON_BRIDGE_DIR=$BINNAMON_BRIDGE_DIR
 fi
