@@ -28,8 +28,11 @@ launch shortcuts configured in Cinnamon, including its external terminal
 shortcut, open their own windows. Binnamon lists those windows in the bottom
 panel and in the **Native applications** list beside the YHWH tabs.
 
-``Ctrl+Shift+E`` shows or hides Files. ``Ctrl+Shift+B`` shows or hides the
-maximized terminal. ``Ctrl+Shift+F`` hides both panes and restores their
+``Ctrl+Shift+E`` and ``Ctrl+F`` cycle Files through hidden, the small left pane,
+and maximized. Hold ``Ctrl+Shift`` or ``Alt+Shift`` with Right/Left to grow
+or shrink Files and with Up/Down to grow or shrink the terminal.
+``Ctrl+Shift+B`` shows or hides the maximized terminal.
+``Ctrl+Shift+F`` hides both panes and restores their
 previous layout on the next press. These shortcuts also work in native app
 tabs and on the X11 Desktop tab.
 
